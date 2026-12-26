@@ -1,10 +1,9 @@
 package ecs
 
 import (
-	"time"
-
 	"github.com/ahwhy/yCmdb/apps/host"
 	"github.com/ahwhy/yCmdb/apps/resource"
+	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/ecs"
 	"github.com/infraboard/mcube/logger"
@@ -70,16 +69,20 @@ func (o *EcsOperater) transferOne(ins ecs.Instance) *host.Host {
 }
 
 func (o *EcsOperater) transferTags(tags []ecs.Tag) map[string]string {
-	return nil
+	out := make(map[string]string, len(tags))
+	for i := range tags {
+		if tags[i].TagKey == "" {
+			continue
+		}
+		out[tags[i].TagKey] = tags[i].TagValue
+	}
+	return out
 }
 
 func (o *EcsOperater) parseTime(t string) int64 {
-	ts, err := time.Parse("2006-01-02T15:04Z", t)
-	if err != nil {
-		o.log.Errorf("parse time %s error, %s", t, err)
-
-		return 0
+	ts := utils.ParseTime(t)
+	if ts == 0 && t != "" {
+		o.log.Warnf("parse time %s failed", t)
 	}
-
-	return ts.UnixNano() / 1000000
+	return ts
 }

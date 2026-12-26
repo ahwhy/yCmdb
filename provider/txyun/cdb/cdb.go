@@ -1,8 +1,6 @@
 package cdb
 
 import (
-	"time"
-
 	"github.com/ahwhy/yCmdb/apps/rds"
 	"github.com/ahwhy/yCmdb/apps/resource"
 	"github.com/ahwhy/yCmdb/utils"
@@ -30,7 +28,7 @@ func (o *CDBOperater) transferSet(items []*cdb.InstanceInfo) *rds.RDSSet {
 	for i := range items {
 		set.Add(o.transferOne(items[i]))
 	}
-	
+
 	return set
 }
 
@@ -66,11 +64,9 @@ func (o *CDBOperater) transferOne(ins *cdb.InstanceInfo) *rds.RDS {
 }
 
 func (o *CDBOperater) parseTime(t string) int64 {
-	ts, err := time.Parse("2006-01-02T15:04:05Z", t)
-	if err != nil {
-		o.log.Errorf("parse time %s error, %s", t, err)
-		return 0
+	ts := utils.ParseTime(t)
+	if ts == 0 && t != "" {
+		o.log.Warnf("parse time %s failed", t)
 	}
-
-	return ts.UnixNano() / 1000000
+	return ts
 }

@@ -1,11 +1,11 @@
 package connectivity
 
 import (
+	billing "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/billing/v20180709"
+	cdb "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb/v20170320"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common"
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common/profile"
 	cvm "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm/v20170312"
-	cdb "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cdb/v20170320"
-	billing "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/billing/v20180709"
 )
 
 // NewTencentCloudClient client
@@ -28,9 +28,9 @@ type TencentCloudClient struct {
 }
 
 // UseCvmClient cvm客户端
-func (me *TencentCloudClient) CvmClient() *cvm.Client {
+func (me *TencentCloudClient) CvmClient() (*cvm.Client, error) {
 	if me.cvmConn != nil {
-		return me.cvmConn
+		return me.cvmConn, nil
 	}
 
 	credential := common.NewCredential(
@@ -43,16 +43,18 @@ func (me *TencentCloudClient) CvmClient() *cvm.Client {
 	cpf.HttpProfile.ReqTimeout = 300
 	cpf.Language = "en-US"
 
-	cvmConn, _ := cvm.NewClient(credential, me.Region, cpf)
+	cvmConn, err := cvm.NewClient(credential, me.Region, cpf)
+	if err != nil {
+		return nil, err
+	}
 	me.cvmConn = cvmConn
-	
-	return me.cvmConn
+	return me.cvmConn, nil
 }
 
 // CDBClient cdb客户端
-func (me *TencentCloudClient) CDBClient() *cdb.Client {
+func (me *TencentCloudClient) CDBClient() (*cdb.Client, error) {
 	if me.cdbConn != nil {
-		return me.cdbConn
+		return me.cdbConn, nil
 	}
 
 	credential := common.NewCredential(
@@ -65,16 +67,18 @@ func (me *TencentCloudClient) CDBClient() *cdb.Client {
 	cpf.HttpProfile.ReqTimeout = 300
 	cpf.Language = "en-US"
 
-	cdbConn, _ := cdb.NewClient(credential, me.Region, cpf)
+	cdbConn, err := cdb.NewClient(credential, me.Region, cpf)
+	if err != nil {
+		return nil, err
+	}
 	me.cdbConn = cdbConn
-
-	return me.cdbConn
+	return me.cdbConn, nil
 }
 
 // UseBillingClient billing客户端
-func (me *TencentCloudClient) BillingClient() *billing.Client {
+func (me *TencentCloudClient) BillingClient() (*billing.Client, error) {
 	if me.billConn != nil {
-		return me.billConn
+		return me.billConn, nil
 	}
 	credential := common.NewCredential(
 		me.SecretID,
@@ -86,8 +90,10 @@ func (me *TencentCloudClient) BillingClient() *billing.Client {
 	cpf.HttpProfile.ReqTimeout = 300
 	cpf.Language = "en-US"
 
-	billConn, _ := billing.NewClient(credential, me.Region, cpf)
+	billConn, err := billing.NewClient(credential, me.Region, cpf)
+	if err != nil {
+		return nil, err
+	}
 	me.billConn = billConn
-
-	return me.billConn
+	return me.billConn, nil
 }

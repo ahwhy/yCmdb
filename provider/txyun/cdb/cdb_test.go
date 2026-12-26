@@ -40,5 +40,9 @@ func init() {
 	}
 
 	client := connectivity.NewTencentCloudClient(secretID, secretKey, regions.Shanghai)
-	operater = op.NewCDBOperater(client.CDBClient())
+	cdbClient, err := client.CDBClient()
+	if err != nil {
+		panic(err)
+	}
+	operater = op.NewCDBOperater(cdbClient)
 }

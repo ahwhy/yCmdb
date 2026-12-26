@@ -4,12 +4,11 @@ import (
 	"fmt"
 	"os"
 	"testing"
-	
+
 	"github.com/ahwhy/yCmdb/provider/txyun/connectivity"
 	op "github.com/ahwhy/yCmdb/provider/txyun/cvm"
 
 	"github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common/regions"
-
 )
 
 var (
@@ -41,5 +40,9 @@ func init() {
 	}
 
 	client := connectivity.NewTencentCloudClient(secretID, secretKey, regions.Shanghai)
-	operater = op.NewCVMOperater(client.CvmClient())
+	cvmClient, err := client.CvmClient()
+	if err != nil {
+		panic(err)
+	}
+	operater = op.NewCVMOperater(cvmClient)
 }

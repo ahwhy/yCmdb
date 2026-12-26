@@ -85,10 +85,10 @@ func (c *AliCloudClient) AccountID() (string, error) {
 	args := sts.CreateGetCallerIdentityRequest()
 
 	stsClient, err := sts.NewClientWithAccessKey(c.Region, c.AccessKey, c.AccessSecret)
-	stsClient.GetConfig().WithScheme("HTTPS")
 	if err != nil {
 		return "", fmt.Errorf("unable to initialize the STS client: %#v", err)
 	}
+	stsClient.GetConfig().WithScheme("HTTPS")
 
 	stsClient.AppendUserAgent("ahwhy", "1.0")
 	identity, err := stsClient.GetCallerIdentity(args)

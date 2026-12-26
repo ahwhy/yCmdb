@@ -45,5 +45,9 @@ func init() {
 	}
 
 	client := connectivity.NewTencentCloudClient(secretID, secretKey, regions.Shanghai)
-	operater = op.NewBillingOperater(client.BillingClient())
+	billingClient, err := client.BillingClient()
+	if err != nil {
+		panic(err)
+	}
+	operater = op.NewBillingOperater(billingClient)
 }

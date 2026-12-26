@@ -60,7 +60,7 @@ func newDefaultAPP() *app {
 		HttpHost:   "127.0.0.1",
 		HttpPort:   "8050",
 		GRPCHost:   "127.0.0.1",
-		GRPCPort:   "18050",
+		GRPCPort:   "18060",
 		EncryptKey: "defualt app encrypt key",
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
-	"time"
 
 	"github.com/ahwhy/yCmdb/apps/rds"
 	"github.com/ahwhy/yCmdb/apps/resource"
@@ -76,21 +75,22 @@ func (o *RdsOperater) transferOne(ins model.InstanceResponse) *rds.RDS {
 }
 
 func (o *RdsOperater) transferTags(tags []model.TagResponse) map[string]string {
-	return nil
+	out := make(map[string]string, len(tags))
+	for i := range tags {
+		if tags[i].Key == "" {
+			continue
+		}
+		out[tags[i].Key] = tags[i].Value
+	}
+	return out
 }
 
 func (o *RdsOperater) parseTime(t string) int64 {
-	if t == "" {
-		return 0
+	ts := utils.ParseTime(t)
+	if ts == 0 && t != "" {
+		o.log.Warnf("parse time %s failed", t)
 	}
-
-	ts, err := time.Parse("2006-01-02T15:04:05Z", t)
-	if err != nil {
-		o.log.Errorf("parse time %s error, %s", t, err)
-		return 0
-	}
-
-	return ts.UnixNano() / 1000000
+	return ts
 }
 
 func (o *RdsOperater) getEnumValue(m json.Marshaler) string {

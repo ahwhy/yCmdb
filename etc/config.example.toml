@@ -1,0 +1,34 @@
+# yCmdb 本地开发配置示例
+# 复制为 etc/cmdb-api.local.toml (已被 .gitignore 忽略) 后按需修改
+[app]
+name = "yCmdb"
+http_host = "127.0.0.1"
+http_port = "8050"
+grpc_host = "127.0.0.1"
+grpc_port = "18060"
+# 用于加密云厂商凭证中的 api_secret，生产环境务必替换为独立的强随机值
+encrypt_key = "change-me-to-a-random-secret"
+
+[mysql]
+host = "127.0.0.1"
+port = "3306"
+username = "root"
+password = "root123456"
+database = "cmdb"
+max_open_conn = 200
+max_idle_conn = 50
+max_life_time = 1800
+max_idle_time = 600
+
+# mcenter 负责登录认证与权限校验; 本地不部署 mcenter 时接口会返回 401
+[mcenter]
+address = "127.0.0.1:18010"
+client_id = ""
+client_secret = ""
+timeout_second = 10
+
+[log]
+level = "debug"
+dir = "logs"
+format = "text"
+to = "stdout"

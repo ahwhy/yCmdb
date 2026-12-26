@@ -3,10 +3,10 @@ package rds
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	cmdbRds "github.com/ahwhy/yCmdb/apps/rds"
 	"github.com/ahwhy/yCmdb/apps/resource"
+	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/aliyun/alibaba-cloud-sdk-go/services/rds"
 	"github.com/infraboard/mcube/logger"
@@ -81,16 +81,14 @@ func (o *RdsOperater) transferOne(ins rds.DBInstanceAttribute) *cmdbRds.RDS {
 	desc.LockReason = ins.LockReason
 	port, _ := strconv.Atoi(ins.Port)
 	desc.Port = int64(port)
-	
+
 	return r
 }
 
 func (o *RdsOperater) parseTime(t string) int64 {
-	ts, err := time.Parse("2006-01-02T15:04:05Z", t)
-	if err != nil {
-		o.log.Errorf("parse time %s error, %s", t, err)
-		return 0
+	ts := utils.ParseTime(t)
+	if ts == 0 && t != "" {
+		o.log.Warnf("parse time %s failed", t)
 	}
-
-	return ts.UnixNano() / 1000000
+	return ts
 }

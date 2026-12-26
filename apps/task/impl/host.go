@@ -46,7 +46,12 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 	case resource.Vendor_TENCENT:
 		s.log.Debugf("sync txyun cvm ...")
 		client := txConn.NewTencentCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
-		operater := cvmOp.NewCVMOperater(client.CvmClient())
+		cvmClient, err := client.CvmClient()
+		if err != nil {
+			t.Failed(err.Error())
+			return
+		}
+		operater := cvmOp.NewCVMOperater(cvmClient)
 		pager = operater.PageQuery()
 	case resource.Vendor_HUAWEI:
 		s.log.Debugf("sync hwyun ecs ...")
@@ -86,6 +91,12 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 	if pager != nil {
 		hasNext := true
 		for hasNext {
+			// 上下文取消(超时/服务退出)时尽快结束同步
+			if err := ctx.Err(); err != nil {
+				t.Failed(fmt.Sprintf("sync canceled: %s", err))
+				return
+			}
+
 			p := pager.Next()
 			hasNext = p.HasNext
 
@@ -108,7 +119,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 // Host主机数据入库
 func (s *service) SaveOrUpdateHost(ctx context.Context, ins *host.Host, t *task.Task) {
 	h, err := s.host.SaveOrUpdateHost(ctx, ins)
-	
+
 	var detail *task.Record
 	if err != nil {
 		s.log.Warnf("save host error, %s", err)

@@ -1,8 +1,6 @@
 package cvm
 
 import (
-	"time"
-
 	"github.com/ahwhy/yCmdb/apps/host"
 	"github.com/ahwhy/yCmdb/apps/resource"
 	"github.com/ahwhy/yCmdb/utils"
@@ -29,7 +27,7 @@ func (o *CVMOperater) transferSet(items []*cvm.Instance) *host.HostSet {
 	for i := range items {
 		set.Add(o.transferOne(items[i]))
 	}
-	
+
 	return set
 }
 
@@ -65,15 +63,20 @@ func (o *CVMOperater) transferOne(ins *cvm.Instance) *host.Host {
 }
 
 func transferTags(tags []*cvm.Tag) map[string]string {
-	return nil
+	out := make(map[string]string, len(tags))
+	for i := range tags {
+		if tags[i] == nil || utils.PtrStrV(tags[i].Key) == "" {
+			continue
+		}
+		out[utils.PtrStrV(tags[i].Key)] = utils.PtrStrV(tags[i].Value)
+	}
+	return out
 }
 
 func (o *CVMOperater) parseTime(t string) int64 {
-	ts, err := time.Parse("2006-01-02T15:04:05Z", t)
-	if err != nil {
-		o.log.Errorf("parse time %s error, %s", t, err)
-		return 0
+	ts := utils.ParseTime(t)
+	if ts == 0 && t != "" {
+		o.log.Warnf("parse time %s failed", t)
 	}
-
-	return ts.UnixNano() / 1000000
+	return ts
 }

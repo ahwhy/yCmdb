@@ -45,7 +45,12 @@ func (s *service) syncRds(ctx context.Context, secret *secret.Secret, t *task.Ta
 	case resource.Vendor_TENCENT:
 		s.log.Debugf("sync txyun rds ...")
 		client := txConn.NewTencentCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
-		operater := cdbOp.NewCDBOperater(client.CDBClient())
+		cdbClient, err := client.CDBClient()
+		if err != nil {
+			t.Failed(err.Error())
+			return
+		}
+		operater := cdbOp.NewCDBOperater(cdbClient)
 		pager = operater.PageQuery()
 	case resource.Vendor_HUAWEI:
 		s.log.Debugf("sync hwyun rds ...")
@@ -66,6 +71,12 @@ func (s *service) syncRds(ctx context.Context, secret *secret.Secret, t *task.Ta
 	if pager != nil {
 		hasNext := true
 		for hasNext {
+			// 上下文取消(超时/服务退出)时尽快结束同步
+			if err := ctx.Err(); err != nil {
+				t.Failed(fmt.Sprintf("sync canceled: %s", err))
+				return
+			}
+
 			p := pager.Next()
 			hasNext = p.HasNext
 

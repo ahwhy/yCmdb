@@ -46,7 +46,12 @@ func (s *service) syncBill(ctx context.Context, secret *secret.Secret, t *task.T
 	case resource.Vendor_TENCENT:
 		s.log.Debugf("sync txyun bill ...")
 		client := txConn.NewTencentCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
-		operater := billOp.NewBillingOperater(client.BillingClient())
+		billingClient, err := client.BillingClient()
+		if err != nil {
+			t.Failed(err.Error())
+			return
+		}
+		operater := billOp.NewBillingOperater(billingClient)
 		req := billOp.NewPageQueryRequest()
 		req.Rate = int(secret.RequestRate)
 		pager = operater.PageQuery(req)
@@ -71,6 +76,12 @@ func (s *service) syncBill(ctx context.Context, secret *secret.Secret, t *task.T
 	if pager != nil {
 		hasNext := true
 		for hasNext {
+			// 上下文取消(超时/服务退出)时尽快结束同步
+			if err := ctx.Err(); err != nil {
+				t.Failed(fmt.Sprintf("sync canceled: %s", err))
+				return
+			}
+
 			p := pager.Next()
 			hasNext = p.HasNext
 

@@ -20,5 +20,7 @@ func TestClient(t *testing.T) {
 	}
 
 	client := connectivity.NewTencentCloudClient(secretID, secretKey, regions.Shanghai)
-	client.CvmClient()
+	if _, err := client.CvmClient(); err != nil {
+		t.Fatalf("new cvm client error: %s", err)
+	}
 }

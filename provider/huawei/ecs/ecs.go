@@ -2,7 +2,7 @@ package ecs
 
 import (
 	"strconv"
-	"time"
+	"strings"
 
 	"github.com/ahwhy/yCmdb/apps/host"
 	"github.com/ahwhy/yCmdb/apps/resource"
@@ -63,22 +63,28 @@ func (o *EcsOperater) transferOne(ins model.ServerDetail) *host.Host {
 	return h
 }
 
+// transferTags 华为云 ECS 标签格式为 "key=value" 的字符串列表
 func (o *EcsOperater) transferTags(tags *[]string) map[string]string {
-	return nil
+	out := map[string]string{}
+	if tags == nil {
+		return out
+	}
+	for _, item := range *tags {
+		k, v, ok := strings.Cut(item, "=")
+		if !ok || k == "" {
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }
 
 func (o *EcsOperater) parseTime(t string) int64 {
-	if t == "" {
-		return 0
+	ts := utils.ParseTime(t)
+	if ts == 0 && t != "" {
+		o.log.Warnf("parse time %s failed", t)
 	}
-
-	ts, err := time.Parse("2006-01-02T15:04:05Z", t)
-	if err != nil {
-		o.log.Errorf("parse time %s error, %s", t, err)
-		return 0
-	}
-
-	return ts.UnixNano() / 1000000
+	return ts
 }
 
 func (o *EcsOperater) parseIp(address map[string][]model.ServerAddress) (privateIps []string, publicIps []string) {
@@ -92,6 +98,6 @@ func (o *EcsOperater) parseIp(address map[string][]model.ServerAddress) (private
 			}
 		}
 	}
-	
+
 	return
 }

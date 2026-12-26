@@ -10,8 +10,10 @@ BUILD_COMMIT := ${shell git rev-parse HEAD}
 BUILD_TIME := ${shell date '+%Y-%m-%d %H:%M:%S'}
 BUILD_GO_VERSION := $(shell go version | grep -o  'go[0-9].[0-9].*')
 VERSION_PATH := "${PKG}/version"
+LDFLAGS := -s -w -X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}'
+CONF ?= etc/cmdb-api.toml
 
-.PHONY: all dep lint vet test test-coverage build clean
+.PHONY: all dep lint vet test test-it test-coverage build clean run
 
 all: build
 
@@ -25,20 +27,24 @@ vet: ## Run go vet
 	@go vet ${PKG_LIST}
 
 test: ## Run unittests
-	@go test -short ${PKG_LIST} 
+	@go test -short ${PKG_LIST}
+
+test-it: ## Run integration tests against a local MySQL (requires CMDB_IT_DSN)
+	@test -n "$(CMDB_IT_DSN)" || (echo "CMDB_IT_DSN is required" && exit 1)
+	@go test -count=1 -run IT ${PKG_LIST}
 
 test-coverage: ## Run tests with coverage
 	@go test -short -coverprofile cover.out -covermode=atomic ${PKG_LIST} 
 	@cat cover.out >> coverage.txt
 
 build: dep ## Build the binary file
-	@go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}'" ${MAIN_FILE}
+	@go build -a -o dist/${OUTPUT_NAME} -ldflags "${LDFLAGS}" ${MAIN_FILE}
 
 linux: dep ## Build the binary file
-	@GOOS=linux GOARCH=amd64 go build -a -o dist/${OUTPUT_NAME} -ldflags "-s -w" -ldflags "-X '${VERSION_PATH}.GIT_BRANCH=${BUILD_BRANCH}' -X '${VERSION_PATH}.GIT_COMMIT=${BUILD_COMMIT}' -X '${VERSION_PATH}.BUILD_TIME=${BUILD_TIME}' -X '${VERSION_PATH}.GO_VERSION=${BUILD_GO_VERSION}'" ${MAIN_FILE}
+	@GOOS=linux GOARCH=amd64 go build -a -o dist/${OUTPUT_NAME} -ldflags "${LDFLAGS}" ${MAIN_FILE}
 
-run: # Run Develop server
-	@go run $(MAIN_FILE) start -f etc/cmdb-api.toml
+run: ## Run Develop server
+	@go run $(MAIN_FILE) start -f $(CONF)
 
 clean: ## Remove previous build
 	@rm -f dist/*
