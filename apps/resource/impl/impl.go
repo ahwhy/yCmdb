@@ -22,7 +22,7 @@ type service struct {
 	db  *gorm.DB
 	log logger.Logger
 
-	resource.UnimplementedServiceServer
+	resource.UnimplementedRPCServer
 }
 
 func (s *service) Config() error {
@@ -37,11 +37,11 @@ func (s *service) Config() error {
 	})
 	// 是否开启debug
 	if conf.C().Log.Level == "debug" {
-		orm.Debug()
+		orm = orm.Debug()
 	}
 
 	s.log = zap.L().Named(s.Name())
-	s.db = db
+	s.db = orm
 
 	return nil
 }
@@ -51,10 +51,9 @@ func (s *service) Name() string {
 }
 
 func (s *service) Registry(server *grpc.Server) {
-	resource.RegisterServiceServer(server, svr)
+	resource.RegisterRPCServer(server, svr)
 }
 
 func init() {
 	apps.RegistryGrpcApp(svr)
-	apps.RegistryInternalApp(svr)
 }

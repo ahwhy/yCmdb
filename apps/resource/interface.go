@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/infraboard/mcube/http/request"
+	"github.com/infraboard/mcube/pb/page"
 )
 
 var (
@@ -27,14 +28,22 @@ type Service interface {
 
 func NewSearchRequest() *SearchRequest {
 	return &SearchRequest{
-		Page: request.NewDefaultPageRequest(),
+		Page: &page.PageRequest{
+			PageSize:   request.DefaultPageSize,
+			PageNumber: request.DefaultPageNumber,
+		},
 	}
 }
 
 func NewSearchRequestFromHTTP(r *http.Request) (*SearchRequest, error) {
 	qs := r.URL.Query()
+	p := request.NewPageRequestFromHTTP(r)
 	req := &SearchRequest{
-		Page:      request.NewPageRequestFromHTTP(r),
+		Page: &page.PageRequest{
+			PageSize:   p.PageSize,
+			PageNumber: p.PageNumber,
+			Offset:     p.Offset,
+		},
 		Keywords:  qs.Get("keywords"),
 		Domain:    qs.Get("domain"),
 		Namespace: qs.Get("namespace"),
@@ -73,6 +82,33 @@ func NewSearchRequestFromHTTP(r *http.Request) (*SearchRequest, error) {
 	}
 
 	return req, nil
+}
+
+// PageOffset 计算分页偏移量, 优先使用显式 Offset
+func (req *SearchRequest) PageOffset() int64 {
+	if req.Page == nil {
+		return 0
+	}
+	if req.Page.GetOffset() != 0 {
+		return req.Page.GetOffset()
+	}
+	ps := req.Page.GetPageSize()
+	if ps == 0 {
+		ps = request.DefaultPageSize
+	}
+	pn := req.Page.GetPageNumber()
+	if pn == 0 {
+		pn = request.DefaultPageNumber
+	}
+	return int64(ps * (pn - 1))
+}
+
+// PageSizeValue 获取分页大小, 未设置时返回默认值
+func (req *SearchRequest) PageSizeValue() int64 {
+	if req.Page == nil || req.Page.GetPageSize() == 0 {
+		return int64(request.DefaultPageSize)
+	}
+	return int64(req.Page.GetPageSize())
 }
 
 func (req *SearchRequest) HasTag() bool {

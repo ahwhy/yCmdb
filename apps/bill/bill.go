@@ -1,11 +1,11 @@
 package bill
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/alibabacloud-go/tea/tea"
 	"github.com/go-playground/validator/v10"
 )
 
@@ -43,7 +43,11 @@ func (b *Bill) ShortDesc() string {
 }
 
 func (b *Bill) ToJsonString() string {
-	return tea.Prettify(b)
+	data, err := json.Marshal(b)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 func NewBillSet() *BillSet {
@@ -69,6 +73,23 @@ func (s *BillSet) Add(items ...any) {
 
 func (s *BillSet) Length() int64 {
 	return int64(len(s.Items))
+}
+
+// Pager 分页迭代器
+type Pager interface {
+	Next() *PagerResult
+}
+
+func NewPagerResult() *PagerResult {
+	return &PagerResult{
+		Data: NewBillSet(),
+	}
+}
+
+type PagerResult struct {
+	Data    *BillSet
+	Err     error
+	HasNext bool
 }
 
 func NewDeleteBillRequest(taskId string) *DeleteBillRequest {

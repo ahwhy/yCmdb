@@ -38,13 +38,13 @@ func (o *BssOperater) transferSet(list *[]model.ResFeeRecordV2) *bill.BillSet {
 
 func (o *BssOperater) transferOne(ins model.ResFeeRecordV2) *bill.Bill {
 	b := bill.NewDefaultBill()
-	b.Vendor = resource.Vendor_HUAWEI
+	b.Vendor = resource.VENDOR_HUAWEI
 	b.Month = utils.PtrStrV(ins.BillDate)
 	b.OwnerId = utils.PtrStrV(ins.CustomerId)
 	b.ProductType = utils.PtrStrV(ins.CloudServiceType)
 	b.ProductCode = utils.PtrStrV(ins.ProductId)
 	b.ProductDetail = utils.PtrStrV(ins.ProductSpecDesc)
-	b.PayMode = utils.PtrStrV(ins.ChargeMode)
+	b.PayMode = resource.PAY_MODE_NULL
 	b.PayModeDetail = fmt.Sprintf("%d", utils.PtrInt32(ins.BillType))
 	b.OrderId = utils.PtrStrV(ins.TradeId)
 	b.InstanceId = utils.PtrStrV(ins.ResourceId)
@@ -53,14 +53,14 @@ func (o *BssOperater) transferOne(ins model.ResFeeRecordV2) *bill.Bill {
 	b.RegionName = utils.PtrStrV(ins.RegionName)
 
 	// 金额信息
-	b.SalePrice = utils.PtrFloat64(ins.OfficialAmount)
-	b.SalePrice = utils.PtrFloat64(ins.DiscountAmount)
-	b.RealCost = utils.PtrFloat64(ins.Amount)
-	b.CreditPay = utils.PtrFloat64(ins.CreditAmount)
-	b.VoucherPay = utils.PtrFloat64(ins.CouponAmount)
-	b.CashPay = utils.PtrFloat64(ins.CashAmount)
-	b.StoredcardPay = utils.PtrFloat64(ins.StoredCardAmount)
-	b.OutstandingAmount = utils.PtrFloat64(ins.DebtAmount)
+	b.Cost.SalePrice = utils.PtrFloat64(ins.OfficialAmount)
+	b.Cost.SaveCost = utils.PtrFloat64(ins.DiscountAmount)
+	b.Cost.RealCost = utils.PtrFloat64(ins.Amount)
+	b.Cost.CreditPay = utils.PtrFloat64(ins.CreditAmount)
+	b.Cost.VoucherPay = utils.PtrFloat64(ins.CouponAmount)
+	b.Cost.CashPay = utils.PtrFloat64(ins.CashAmount)
+	b.Cost.StoredcardPay = utils.PtrFloat64(ins.StoredCardAmount)
+	b.Cost.OutstandingAmount = utils.PtrFloat64(ins.DebtAmount)
 
 	return b
 }

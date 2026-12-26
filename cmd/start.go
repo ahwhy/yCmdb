@@ -34,6 +34,11 @@ var serviceCmd = &cobra.Command{
 			return err
 		}
 
+		// 初始化 mcenter 客户端等全局依赖
+		if err := conf.C().InitGloabl(); err != nil {
+			return err
+		}
+
 		// 初始化全局日志配置
 		if err := loadGlobalLogger(); err != nil {
 			return err

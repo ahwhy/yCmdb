@@ -52,24 +52,31 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 		s.log.Warnf("decrypt api secret error, %s", err)
 	}
 
-	// 资源同步
-	syncCtx, _ := context.WithTimeout(context.Background(), time.Minute*30)
-	switch req.ResourceType {
-	case resource.Type_HOST:
-		go s.syncHost(syncCtx, secret, t, s.SyncTaskCallback)
-	case resource.Type_BILL:
-		go s.syncBill(syncCtx, secret, t, s.SyncTaskCallback)
-	case resource.Type_RDS:
-		go s.syncRds(syncCtx, secret, t, s.SyncTaskCallback)
-	}
-
-	// 记录任务
+	// 先记录任务, 再异步执行同步逻辑, 避免回调更新任务时记录尚不存在
 	if err := s.insert(ctx, t); err != nil {
 		return nil, err
 	}
 
-	if err != nil {
-		return nil, err
+	// 资源同步
+	syncCtx, cancel := context.WithTimeout(context.Background(), time.Minute*30)
+	switch req.ResourceType {
+	case resource.Type_HOST:
+		go func() {
+			defer cancel()
+			s.syncHost(syncCtx, secret, t, s.SyncTaskCallback)
+		}()
+	case resource.Type_BILL:
+		go func() {
+			defer cancel()
+			s.syncBill(syncCtx, secret, t, s.SyncTaskCallback)
+		}()
+	case resource.Type_RDS:
+		go func() {
+			defer cancel()
+			s.syncRds(syncCtx, secret, t, s.SyncTaskCallback)
+		}()
+	default:
+		cancel()
 	}
 
 	return t, nil

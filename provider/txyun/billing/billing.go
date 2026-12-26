@@ -30,7 +30,7 @@ func (o *BillingOperater) transferSet(items []*billing.BillResourceSummary, mont
 	set := bill.NewBillSet()
 	for i := range items {
 		ins := o.transferOne(items[i])
-		ins.Vendor = resource.Vendor_TENCENT
+		ins.Vendor = resource.VENDOR_TENCENT
 		ins.Month = month
 		set.Add(ins)
 	}
@@ -43,7 +43,7 @@ func (o *BillingOperater) transferOne(ins *billing.BillResourceSummary) *bill.Bi
 	b.OwnerId = utils.PtrStrV(ins.OwnerUin)
 	b.ProductCode = utils.PtrStrV(ins.ProductCode)
 	b.ProductType = utils.PtrStrV(ins.ProductCodeName)
-	b.PayMode = utils.PtrStrV(ins.PayModeName)
+	b.PayMode = resource.PAY_MODE_NULL
 	b.PayModeDetail = utils.PtrStrV(ins.ActionTypeName)
 	b.OrderId = utils.PtrStrV(ins.OrderId)
 	b.InstanceId = utils.PtrStrV(ins.ResourceId)
@@ -52,10 +52,10 @@ func (o *BillingOperater) transferOne(ins *billing.BillResourceSummary) *bill.Bi
 	b.RegionCode = fmt.Sprintf("%d", utils.PtrInt64(ins.RegionId))
 	b.RegionName = utils.PtrStrV(ins.RegionName)
 
-	b.SalePrice, _ = strconv.ParseFloat(utils.PtrStrV(ins.TotalCost), 64)
-	b.RealCost, _ = strconv.ParseFloat(utils.PtrStrV(ins.RealTotalCost), 64)
-	b.VoucherPay, _ = strconv.ParseFloat(utils.PtrStrV(ins.VoucherPayAmount), 64)
-	b.CashPay, _ = strconv.ParseFloat(utils.PtrStrV(ins.CashPayAmount), 64)
+	b.Cost.SalePrice, _ = strconv.ParseFloat(utils.PtrStrV(ins.TotalCost), 64)
+	b.Cost.RealCost, _ = strconv.ParseFloat(utils.PtrStrV(ins.RealTotalCost), 64)
+	b.Cost.VoucherPay, _ = strconv.ParseFloat(utils.PtrStrV(ins.VoucherPayAmount), 64)
+	b.Cost.CashPay, _ = strconv.ParseFloat(utils.PtrStrV(ins.CashPayAmount), 64)
 
 	return b
 }

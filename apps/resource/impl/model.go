@@ -72,7 +72,7 @@ func (r *Resource) Resource() *resource.Resource {
 		item := r.Tags[i]
 		ins.Spec.Tags = append(ins.Spec.Tags, item.Tag)
 	}
-	return nil
+	return ins
 }
 
 type ResourceMeta struct {

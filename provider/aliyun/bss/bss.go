@@ -27,7 +27,7 @@ func (o *BssOperater) transferSet(list bssopenapi.DataInQueryInstanceBill) *bill
 	items := list.Items.Item
 	for i := range items {
 		ins := o.transferOne(items[i])
-		ins.Vendor = resource.Vendor_ALIYUN
+		ins.Vendor = resource.VENDOR_ALIYUN
 		ins.Month = list.BillingCycle
 		set.Add(ins)
 	}
@@ -42,24 +42,26 @@ func (o *BssOperater) transferOne(ins bssopenapi.Item) *bill.Bill {
 	b.ProductType = ins.ProductType
 	b.ProductCode = ins.ProductCode
 	b.ProductDetail = ins.ProductDetail
-	b.PayMode = ins.Item
+	b.PayMode = resource.PAY_MODE_NULL
 	b.PayModeDetail = ins.BillingType
 	b.OrderId = ins.SubOrderId
 	b.InstanceId = ins.InstanceID
 	b.InstanceName = ins.NickName
-	b.PublicIp = ins.InternetIP
-	b.PrivateIp = ins.IntranetIP
+	b.Extra = map[string]string{
+		"public_ip":  ins.InternetIP,
+		"private_ip": ins.IntranetIP,
+	}
 	b.InstanceConfig = ins.InstanceConfig
 	b.RegionCode = ins.RegionNo
 	b.RegionName = ins.Region
 
-	b.SalePrice = ins.PretaxGrossAmount
-	b.SaveCost = ins.InvoiceDiscount
-	b.RealCost = ins.PretaxAmount
-	b.StoredcardPay = ins.DeductedByPrepaidCard
-	b.VoucherPay = ins.DeductedByCashCoupons
-	b.CashPay = ins.PaymentAmount
-	b.OutstandingAmount = ins.OutstandingAmount
+	b.Cost.SalePrice = ins.PretaxGrossAmount
+	b.Cost.SaveCost = ins.InvoiceDiscount
+	b.Cost.RealCost = ins.PretaxAmount
+	b.Cost.StoredcardPay = ins.DeductedByPrepaidCard
+	b.Cost.VoucherPay = ins.DeductedByCashCoupons
+	b.Cost.CashPay = ins.PaymentAmount
+	b.Cost.OutstandingAmount = ins.OutstandingAmount
 
 	return b
 }

@@ -4,9 +4,6 @@ import (
 	"context"
 
 	"github.com/ahwhy/yCmdb/apps/resource"
-
-	"github.com/infraboard/mcube/exception"
-	"github.com/infraboard/mcube/sqlbuilder"
 )
 
 // 更新资源包含创建
@@ -90,8 +87,8 @@ func (s *service) Search(ctx context.Context, req *resource.SearchRequest) (*res
 	temp := NewResourceSet()
 	err = query.
 		Order("m.create_at DESC").
-		Offset(int(req.Page.ComputeOffset())).
-		Limit(int(req.Page.PageSize)).
+		Offset(int(req.PageOffset())).
+		Limit(int(req.PageSizeValue())).
 		Scan(&temp.Items).
 		Error
 	if err != nil {

@@ -4,6 +4,9 @@ import (
 	"context"
 
 	"github.com/ahwhy/yCmdb/apps/bill"
+
+	"github.com/infraboard/mcube/exception"
+	"github.com/infraboard/mcube/sqlbuilder"
 )
 
 func (s *service) SyncBill(ctx context.Context, req *bill.Bill) (*bill.Bill, error) {

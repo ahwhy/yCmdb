@@ -64,8 +64,8 @@ func (c *ClientSet) Resource() resource.RPCClient {
 }
 
 // Host todos
-func (c *ClientSet) Secret() secret.RPCClient {
-	return secret.NewRPCClient(c.conn)
+func (c *ClientSet) Secret() secret.ServiceClient {
+	return secret.NewServiceClient(c.conn)
 }
 
 // Host todos
