@@ -2,275 +2,241 @@ package impl
 
 import (
 	"context"
-	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/ahwhy/yCmdb/apps/host"
-	"github.com/ahwhy/yCmdb/apps/resource/impl"
+	"github.com/ahwhy/yCmdb/apps/resource"
+	"github.com/ahwhy/yCmdb/apps/resource/store"
 
 	"github.com/infraboard/mcube/exception"
-	"github.com/infraboard/mcube/sqlbuilder"
 	"github.com/infraboard/mcube/types/ftime"
 	"github.com/rs/xid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
+func normalizeHost(h *host.Host) error {
+	if h == nil {
+		return fmt.Errorf("host is nil")
+	}
+	if h.Base == nil {
+		h.Base = &resource.Base{}
+	}
+	if h.Information == nil {
+		h.Information = &resource.Information{}
+	}
+	if h.Describe == nil {
+		h.Describe = &host.Describe{}
+	}
+	if h.Base.InstanceId == "" {
+		h.Base.InstanceId = h.Base.Id
+	}
+	if h.Base.Id == "" {
+		h.Base.Id = h.Base.InstanceId
+	}
+	if h.Base.Id == "" {
+		h.Base.Id = xid.New().String()
+		h.Base.InstanceId = h.Base.Id
+	}
+	h.Base.ResourceType = resource.Type_HOST
+	return nil
+}
+
+func saveHostTx(tx *gorm.DB, h *host.Host) error {
+	res := hostToResource(h)
+	if err := store.SaveResource(tx, res); err != nil {
+		return err
+	}
+	rec := hostToDescribeRecord(res.Meta.Id, h.Describe)
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(rec).Error; err != nil {
+		return fmt.Errorf("save host describe error, %s", err)
+	}
+	return nil
+}
+
+func loadHostRecord(db *gorm.DB, id string) (*HostDescribe, error) {
+	var rec HostDescribe
+	err := db.Where("resource_id = ?", id).First(&rec).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, exception.NewInternalServerError("load host describe error, %s", err)
+	}
+	return &rec, nil
+}
+
+func loadHostRecords(db *gorm.DB, ids []string) (map[string]*HostDescribe, error) {
+	recMap := make(map[string]*HostDescribe, len(ids))
+	if len(ids) == 0 {
+		return recMap, nil
+	}
+	var recs []HostDescribe
+	if err := db.Where("resource_id IN ?", ids).Find(&recs).Error; err != nil {
+		return nil, exception.NewInternalServerError("load host describes error, %s", err)
+	}
+	for i := range recs {
+		recMap[recs[i].ResourceId] = &recs[i]
+	}
+	return recMap, nil
+}
+
 func (s *service) SaveHost(ctx context.Context, h *host.Host) (*host.Host, error) {
-	h.Base.Id = xid.New().String()
+	if err := normalizeHost(h); err != nil {
+		return nil, exception.NewBadRequest("validate host error, %s", err)
+	}
 	h.Base.SyncAt = ftime.Now().Timestamp()
 
-	if err := s.save(ctx, h); err != nil {
-		return nil, err
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return saveHostTx(tx, h)
+	})
+	if err != nil {
+		return nil, exception.NewInternalServerError("save host error, %s", err)
 	}
-
 	return h, nil
 }
 
 func (s *service) QueryHost(ctx context.Context, req *host.QueryHostRequest) (*host.HostSet, error) {
-	query := sqlbuilder.NewQuery(queryHostSQL)
-
-	if req.Keywords != "" {
-		query.Where("r.name LIKE ? OR r.id = ? OR r.instance_id = ? OR r.private_ip LIKE ? OR r.public_ip LIKE ?",
-			"%"+req.Keywords+"%",
-			req.Keywords,
-			req.Keywords,
-			req.Keywords+"%",
-			req.Keywords+"%",
-		)
+	if req == nil {
+		req = &host.QueryHostRequest{}
 	}
+	sreq := resource.NewSearchRequest()
+	sreq.Keywords = req.Keywords
+	if req.Page != nil {
+		sreq.Page = req.Page
+	}
+	rt := resource.TYPE_HOST
+	sreq.Type = &rt
 
-	querySQL, args := query.Order("sync_at").Desc().Limit(req.OffSet(), uint(req.Page.PageSize)).BuildQuery()
-	s.log.Debugf("sql: %s", querySQL)
-
-	queryStmt, err := s.db.Prepare(querySQL)
+	db := s.db.WithContext(ctx)
+	resSet, err := store.Search(db, sreq)
 	if err != nil {
-		return nil, exception.NewInternalServerError("prepare query host error, %s", err.Error())
+		return nil, exception.NewInternalServerError("query host error, %s", err)
 	}
-	defer queryStmt.Close()
 
-	rows, err := queryStmt.Query(args...)
+	recMap, err := loadHostRecords(db, resSet.ResourceIds())
 	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
+		return nil, err
 	}
-	defer rows.Close()
 
 	set := host.NewHostSet()
-	var (
-		publicIPList, privateIPList, keyPairNameList, securityGroupsList string
-	)
-	for rows.Next() {
-		ins := host.NewDefaultHost()
-		base := ins.Base
-		info := ins.Information
-		desc := ins.Describe
-		err := rows.Scan(
-			&base.Id, &base.Vendor, &base.Region, &base.Zone, &base.CreateAt, &info.ExpireAt,
-			&info.Category, &info.Type, &base.InstanceId, &info.Name, &info.Description,
-			&info.Status, &info.UpdateAt, &base.SyncAt, &info.SyncAccount,
-			&publicIPList, &privateIPList, &info.PayType, &base.DescribeHash, &base.ResourceHash,
-			&base.SecretId, &base.Id,
-			&desc.Cpu, &desc.Memory, &desc.GpuAmount, &desc.GpuSpec, &desc.OsType, &desc.OsName,
-			&desc.SerialNumber, &desc.ImageId, &desc.InternetMaxBandwidthOut, &desc.InternetMaxBandwidthIn,
-			&keyPairNameList, &securityGroupsList,
-		)
-		if err != nil {
-			return nil, exception.NewInternalServerError("query host error, %s", err.Error())
-		}
-		info.LoadPrivateIPString(privateIPList)
-		info.LoadPublicIPString(publicIPList)
-		desc.LoadKeyPairNameString(keyPairNameList)
-		desc.LoadSecurityGroupsString(securityGroupsList)
-		set.Add(ins)
+	set.Total = resSet.Total
+	for i := range resSet.Items {
+		res := resSet.Items[i]
+		set.Add(resourceToHost(res, recMap[res.Meta.Id]))
 	}
-
-	// 获取total SELECT COUNT(*) FROMT t Where ....
-	countSQL, args := query.BuildCount()
-	countStmt, err := s.db.Prepare(countSQL)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
-	}
-	defer countStmt.Close()
-
-	err = countStmt.QueryRow(args...).Scan(&set.Total)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
-	}
-
 	return set, nil
 }
 
 func (s *service) DescribeHost(ctx context.Context, req *host.DescribeHostRequest) (*host.Host, error) {
-	query := sqlbuilder.NewQuery(queryHostSQL)
-	cond, val := req.Where()
-	querySQL, args := query.Where(cond, val).BuildQuery()
-	s.log.Debugf("sql: %s", querySQL)
-
-	queryStmt, err := s.db.Prepare(querySQL)
-	if err != nil {
-		return nil, exception.NewInternalServerError("prepare query host error, %s", err.Error())
+	if req == nil || req.Value == "" {
+		return nil, exception.NewBadRequest("host id required")
 	}
-	defer queryStmt.Close()
-
-	ins := host.NewDefaultHost()
-	var (
-		publicIPList, privateIPList, keyPairNameList, securityGroupsList string
-	)
-	base := ins.Base
-	info := ins.Information
-	desc := ins.Describe
-	err = queryStmt.QueryRow(args...).Scan(
-		&base.Id, &base.Vendor, &base.Region, &base.Zone, &base.CreateAt, &info.ExpireAt,
-		&info.Category, &info.Type, &base.InstanceId, &info.Name, &info.Description,
-		&info.Status, &info.UpdateAt, &base.SyncAt, &info.SyncAccount,
-		&publicIPList, &privateIPList, &info.PayType, &base.DescribeHash, &base.ResourceHash,
-		&base.SecretId, &base.Id,
-		&desc.Cpu, &desc.Memory, &desc.GpuAmount, &desc.GpuSpec, &desc.OsType, &desc.OsName,
-		&desc.SerialNumber, &desc.ImageId, &desc.InternetMaxBandwidthOut, &desc.InternetMaxBandwidthIn,
-		&keyPairNameList, &securityGroupsList,
-	)
+	db := s.db.WithContext(ctx)
+	resList, err := store.LoadResources(db, []string{req.Value})
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, exception.NewNotFound("%#v not found", req)
-		}
-		return nil, exception.NewInternalServerError("describe host error, %s", err.Error())
+		return nil, exception.NewInternalServerError("describe host error, %s", err)
 	}
-
-	info.LoadPrivateIPString(privateIPList)
-	info.LoadPublicIPString(publicIPList)
-	desc.LoadKeyPairNameString(keyPairNameList)
-	desc.LoadSecurityGroupsString(securityGroupsList)
-
-	return ins, nil
+	if len(resList) == 0 {
+		return nil, exception.NewNotFound("host %s not found", req.Value)
+	}
+	rec, err := loadHostRecord(db, req.Value)
+	if err != nil {
+		return nil, err
+	}
+	return resourceToHost(resList[0], rec), nil
 }
 
 func (s *service) UpdateHost(ctx context.Context, req *host.UpdateHostRequest) (*host.Host, error) {
-	var (
-		stmt *sql.Stmt
-		err  error
-	)
-
-	// 检测参数合法性
+	if req == nil || req.Id == "" {
+		return nil, exception.NewBadRequest("host id required")
+	}
 	if err := req.Validate(); err != nil {
 		return nil, exception.NewBadRequest("validate update host error, %s", err)
 	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("start tx error, %s", err)
+	if req.UpdateHostData == nil {
+		return nil, exception.NewBadRequest("update_host_data required")
 	}
 
-	// 查询出该实例的数据
 	ins, err := s.DescribeHost(ctx, host.NewDescribeHostRequestWithID(req.Id))
 	if err != nil {
 		return nil, err
 	}
 
-	oldRH, oldDH := ins.Base.ResourceHash, ins.Base.DescribeHash
 	switch req.UpdateMode {
 	case host.UpdateMode_PATCH:
-		ins.Patch(req.UpdateHostData)
+		// 未传入的部分保持原值，避免 json.Unmarshal(null) 造成字段丢失
+		if req.UpdateHostData.Information == nil {
+			req.UpdateHostData.Information = ins.Information
+		}
+		if req.UpdateHostData.Describe == nil {
+			req.UpdateHostData.Describe = ins.Describe
+		}
+		if err := ins.Patch(req.UpdateHostData); err != nil {
+			return nil, exception.NewInternalServerError("patch host error, %s", err)
+		}
 	default:
+		if req.UpdateHostData.Information == nil {
+			req.UpdateHostData.Information = &resource.Information{}
+		}
+		if req.UpdateHostData.Describe == nil {
+			req.UpdateHostData.Describe = &host.Describe{}
+		}
 		ins.Put(req.UpdateHostData)
 	}
 
-	defer func() {
-		if err != nil {
-			tx.Rollback()
-			return
-		}
-	}()
-
-	if oldRH != ins.Base.ResourceHash {
-		// 避免SQL注入, 请使用Prepare
-		stmt, err = tx.Prepare(impl.SQLUpdateResource)
-		if err != nil {
-			return nil, err
-		}
-		defer stmt.Close()
-
-		base := ins.Base
-		info := ins.Information
-		_, err = stmt.Exec(
-			info.ExpireAt, info.Category, info.Type, info.Name, info.Description,
-			info.Status, info.UpdateAt, base.SyncAt, info.SyncAccount,
-			info.PublicIp, info.PrivateIp, info.PayType, base.DescribeHash, base.ResourceHash,
-			ins.Base.SecretId, ins.Base.Id,
-		)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		s.log.Debug("resource data hash not changed, needn't update")
+	if err := normalizeHost(ins); err != nil {
+		return nil, exception.NewBadRequest("validate host error, %s", err)
 	}
+	ins.Base.SyncAt = ftime.Now().Timestamp()
 
-	if oldDH != ins.Base.DescribeHash {
-		// 避免SQL注入, 请使用Prepare
-		stmt, err = tx.Prepare(updateHostSQL)
-		if err != nil {
-			return nil, err
-		}
-		defer stmt.Close()
-
-		base := ins.Base
-		desc := ins.Describe
-		_, err = stmt.Exec(
-			desc.Cpu, desc.Memory, desc.GpuAmount, desc.GpuSpec, desc.OsType, desc.OsName,
-			desc.ImageId, desc.InternetMaxBandwidthOut,
-			desc.InternetMaxBandwidthIn, desc.KeyPairNameToString(), desc.SecurityGroupsToString(),
-			base.Id,
-		)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		s.log.Debug("describe data hash not changed, needn't update")
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return saveHostTx(tx, ins)
+	})
+	if err != nil {
+		return nil, exception.NewInternalServerError("update host error, %s", err)
 	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
 	return ins, nil
 }
 
 func (s *service) SaveOrUpdateHost(ctx context.Context, ins *host.Host) (*host.Host, error) {
+	if err := normalizeHost(ins); err != nil {
+		return nil, exception.NewBadRequest("validate host error, %s", err)
+	}
+
 	exist, err := s.DescribeHost(ctx, host.NewDescribeHostRequestInstanceID(ins.Base.InstanceId))
-	if err != nil {
-		// 如果不是Not Found则直接返回
-		if !exception.IsNotFoundError(err) {
-			return nil, err
-		}
-	}
-
-	// 如果检查ins已经存在则更新ins
-	if exist != nil {
-		updateReq := host.NewUpdateHostRequest(exist.Base.Id)
-		updateReq.UpdateHostData.Information = ins.Information
-		updateReq.UpdateHostData.Describe = ins.Describe
-		ins, err := s.UpdateHost(ctx, updateReq)
-		if err != nil {
-			return nil, err
-		}
-		return ins, nil
-	}
-
-	// 如果没有则直接保存
-	resp, err := s.SaveHost(ctx, ins)
-	if err != nil {
+	if err != nil && !exception.IsNotFoundError(err) {
 		return nil, err
 	}
-
-	return resp, nil
+	if exist != nil {
+		// 保持原有资源 Id 一致性
+		ins.Base.Id = exist.Base.Id
+		ins.Base.InstanceId = exist.Base.InstanceId
+		if ins.Base.Vendor == resource.Vendor_NULL {
+			ins.Base.Vendor = exist.Base.Vendor
+		}
+	}
+	return s.SaveHost(ctx, ins)
 }
 
 func (s *service) DeleteHost(ctx context.Context, req *host.DeleteHostRequest) (*host.Host, error) {
+	if req == nil || req.Id == "" {
+		return nil, exception.NewBadRequest("host id required")
+	}
 	ins, err := s.DescribeHost(ctx, host.NewDescribeHostRequestWithID(req.Id))
 	if err != nil {
 		return nil, err
 	}
 
-	if err := s.delete(ctx, req); err != nil {
-		return nil, err
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("resource_id = ?", req.Id).Delete(&HostDescribe{}).Error; err != nil {
+			return fmt.Errorf("delete host describe error, %s", err)
+		}
+		return store.DeleteResources(tx, []string{req.Id})
+	})
+	if err != nil {
+		return nil, exception.NewInternalServerError("delete host error, %s", err)
 	}
-
 	return ins, nil
 }

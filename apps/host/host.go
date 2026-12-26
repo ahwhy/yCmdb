@@ -11,7 +11,7 @@ import (
 	"github.com/ahwhy/yCmdb/apps/resource"
 
 	"github.com/go-playground/validator/v10"
-	// "github.com/infraboard/mcube/http/request"
+	"github.com/infraboard/mcube/pb/page"
 	"github.com/infraboard/mcube/types/ftime"
 )
 
@@ -148,15 +148,20 @@ func NewQueryHostRequestFromHTTP(r *http.Request) *QueryHostRequest {
 		pnUint64 = 1
 	}
 	return &QueryHostRequest{
-		// Page:     &page.PageRequest,
+		Page: &page.PageRequest{
+			PageSize:   psUint64,
+			PageNumber: pnUint64,
+		},
 		Keywords: kw,
 	}
 }
 
 func (req *QueryHostRequest) OffSet() int64 {
+	if req.Page == nil {
+		return 0
+	}
 	return int64(req.Page.PageSize) * int64(req.Page.PageNumber-1)
 }
-
 
 func NewDescribeHostRequestWithID(id string) *DescribeHostRequest {
 	return &DescribeHostRequest{

@@ -9,7 +9,6 @@ import (
 	"github.com/infraboard/mcube/logger/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 var (
@@ -18,7 +17,6 @@ var (
 )
 
 type service struct {
-	// db  *sql.DB
 	db  *gorm.DB
 	log logger.Logger
 
@@ -26,15 +24,10 @@ type service struct {
 }
 
 func (s *service) Config() error {
-	// db, err := conf.C().MySQL.GetDB()
 	orm, err := conf.C().MySQL.ORM()
 	if err != nil {
 		return err
 	}
-	// 在冲突时，更新除主键以外的所有列到新值。
-	orm = orm.Clauses(clause.OnConflict{
-		UpdateAll: true,
-	})
 	// 是否开启debug
 	if conf.C().Log.Level == "debug" {
 		orm = orm.Debug()

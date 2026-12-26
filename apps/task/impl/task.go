@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ahwhy/yCmdb/apps/resource"
@@ -10,7 +11,7 @@ import (
 	"github.com/ahwhy/yCmdb/conf"
 
 	"github.com/infraboard/mcube/exception"
-	"github.com/infraboard/mcube/sqlbuilder"
+	"gorm.io/gorm"
 )
 
 // 任务回调
@@ -18,43 +19,46 @@ type SyncTaskCallback func(*task.Task)
 
 // 通过回调更新任务状态
 func (s *service) SyncTaskCallback(t *task.Task) {
-	err := s.update(context.Background(), t)
-	if err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.update(ctx, t); err != nil {
 		s.log.Error(err)
 	}
 }
 
 func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*task.Task, error) {
+	if req == nil {
+		return nil, exception.NewBadRequest("create task request required")
+	}
 	t, err := task.NewTaskFromReq(req)
 	if err != nil {
 		return nil, err
 	}
 
-	secret, err := s.secret.DescribeSecret(ctx, secret.NewDescribeSecretRequest(req.SecretId))
+	sec, err := s.secret.DescribeSecret(ctx, secret.NewDescribeSecretRequest(req.SecretId))
 	if err != nil {
 		return nil, err
 	}
-	t.UpdateSecretDesc(secret.ShortDesc())
+	t.UpdateSecretDesc(sec.ShortDesc())
 
 	// 如果不是vsphere 需要检查region
-	if !(secret.Vendor.Equal(resource.Vendor_VSPHERE) || req.ResourceType.IsIn(resource.Type_BILL)) {
+	if !(sec.Vendor.Equal(resource.Vendor_VSPHERE) || req.ResourceType.IsIn(resource.Type_BILL)) {
 		if req.Region == "" {
 			return nil, exception.NewBadRequest("region required")
 		}
-		if !secret.IsAllowRegion(req.Region) {
+		if !sec.IsAllowRegion(req.Region) {
 			return nil, exception.NewBadRequest("this secret not allow sync region %s", req.Region)
 		}
 	}
 
-	// 解密secret
-	err = secret.DecryptAPISecret(conf.C().App.EncryptKey)
-	if err != nil {
-		s.log.Warnf("decrypt api secret error, %s", err)
+	// 解密secret, 解密失败直接返回，避免使用密文调用云API
+	if err := sec.DecryptAPISecret(conf.C().App.EncryptKey); err != nil {
+		return nil, exception.NewInternalServerError("decrypt api secret error, %s", err)
 	}
 
 	// 先记录任务, 再异步执行同步逻辑, 避免回调更新任务时记录尚不存在
 	if err := s.insert(ctx, t); err != nil {
-		return nil, err
+		return nil, exception.NewInternalServerError(err.Error())
 	}
 
 	// 资源同步
@@ -63,17 +67,17 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 	case resource.Type_HOST:
 		go func() {
 			defer cancel()
-			s.syncHost(syncCtx, secret, t, s.SyncTaskCallback)
+			s.syncHost(syncCtx, sec, t, s.SyncTaskCallback)
 		}()
 	case resource.Type_BILL:
 		go func() {
 			defer cancel()
-			s.syncBill(syncCtx, secret, t, s.SyncTaskCallback)
+			s.syncBill(syncCtx, sec, t, s.SyncTaskCallback)
 		}()
 	case resource.Type_RDS:
 		go func() {
 			defer cancel()
-			s.syncRds(syncCtx, secret, t, s.SyncTaskCallback)
+			s.syncRds(syncCtx, sec, t, s.SyncTaskCallback)
 		}()
 	default:
 		cancel()
@@ -82,114 +86,89 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 	return t, nil
 }
 
+func (s *service) queryTasks(ctx context.Context, req *task.QueryTaskRequest) *gorm.DB {
+	q := s.db.WithContext(ctx).Model(&TaskModel{})
+	if req.Keywords != "" {
+		like := "%" + req.Keywords + "%"
+		q = q.Where("id LIKE ? OR message LIKE ? OR credential_desc LIKE ?", like, like, like)
+	}
+	return q
+}
+
 func (s *service) QueryTask(ctx context.Context, req *task.QueryTaskRequest) (*task.TaskSet, error) {
-	query := sqlbuilder.NewQuery(queryTaskSQL)
-
-	querySQL, args := query.Order("start_at").Desc().Limit(req.OffSet(), uint(req.PageSize)).BuildQuery()
-	s.log.Debugf("sql: %s", querySQL)
-
-	queryStmt, err := s.db.Prepare(querySQL)
-	if err != nil {
-		return nil, exception.NewInternalServerError("prepare query task error, %s", err.Error())
+	if req == nil {
+		req = &task.QueryTaskRequest{PageSize: 20, PageNumber: 1}
 	}
-	defer queryStmt.Close()
-
-	rows, err := queryStmt.Query(args...)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
+	pageSize := req.PageSize
+	if pageSize == 0 {
+		pageSize = 20
 	}
-	defer rows.Close()
+	pageNumber := req.PageNumber
+	if pageNumber == 0 {
+		pageNumber = 1
+	}
+
+	var total int64
+	if err := s.queryTasks(ctx, req).Count(&total).Error; err != nil {
+		return nil, exception.NewInternalServerError("count task error, %s", err)
+	}
+
+	var records []TaskModel
+	err := s.queryTasks(ctx, req).
+		Order("start_at DESC").
+		Offset(int((pageNumber - 1) * pageSize)).
+		Limit(int(pageSize)).
+		Find(&records).Error
+	if err != nil {
+		return nil, exception.NewInternalServerError("query task error, %s", err)
+	}
 
 	set := task.NewTaskSet()
-	for rows.Next() {
-		ins := task.NewDefaultTask()
-		err := rows.Scan(
-			&ins.Id, &ins.Region, &ins.ResourceType, &ins.SecretId, &ins.SecretDescription, &ins.Timeout,
-			&ins.Status, &ins.Message, &ins.StartAt, &ins.EndAt, &ins.TotalSucceed, &ins.TotalFailed,
-		)
-		if err != nil {
-			return nil, exception.NewInternalServerError("query task error, %s", err.Error())
-		}
-		set.Add(ins)
+	set.Total = total
+	for i := range records {
+		set.Add(modelToTask(&records[i]))
 	}
-
-	// 获取total SELECT COUNT(*) FROMT t Where ....
-	countSQL, args := query.BuildCount()
-	countStmt, err := s.db.Prepare(countSQL)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
-	}
-
-	defer countStmt.Close()
-	err = countStmt.QueryRow(args...).Scan(&set.Total)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
-	}
-
 	return set, nil
 }
 
 func (s *service) DescribeTask(ctx context.Context, req *task.DescribeTaskRequest) (*task.Task, error) {
-	query := sqlbuilder.NewQuery(queryTaskSQL)
-	query.Where("id = ?", req.Id)
-
-	querySQL, args := query.BuildQuery()
-	queryStmt, err := s.db.Prepare(querySQL)
-	if err != nil {
-		return nil, err
+	if req == nil || req.Id == "" {
+		return nil, exception.NewBadRequest("task id required")
 	}
-	defer queryStmt.Close()
-
-	ins := task.NewDefaultTask()
-	err = queryStmt.QueryRow(args...).Scan(
-		&ins.Id, &ins.Region, &ins.ResourceType, &ins.SecretId, &ins.SecretDescription, &ins.Timeout,
-		&ins.Status, &ins.Message, &ins.StartAt, &ins.EndAt, &ins.TotalSucceed, &ins.TotalFailed,
-	)
-	if err != nil {
-		return nil, err
+	var m TaskModel
+	err := s.db.WithContext(ctx).Where("id = ?", req.Id).First(&m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, exception.NewNotFound("task %s not found", req.Id)
 	}
-
-	return ins, nil
+	if err != nil {
+		return nil, exception.NewInternalServerError("describe task error, %s", err)
+	}
+	return modelToTask(&m), nil
 }
 
 func (s *service) QueryTaskRecord(ctx context.Context, req *task.QueryTaskRecordRequest) (*task.RecordSet, error) {
-	query := sqlbuilder.NewQuery(queryTaskRecordSQL)
-	query.Where("task_id = ?", req.TaskId)
-
-	querySQL, args := query.BuildQuery()
-	queryStmt, err := s.db.Prepare(querySQL)
-	if err != nil {
-		return nil, err
+	if req == nil || req.TaskId == "" {
+		return nil, exception.NewBadRequest("task_id required")
 	}
-	defer queryStmt.Close()
+	q := s.db.WithContext(ctx).Model(&TaskRecordModel{}).Where("task_id = ?", req.TaskId)
+
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, exception.NewInternalServerError("count task record error, %s", err)
+	}
+
+	var records []TaskRecordModel
+	if err := s.db.WithContext(ctx).
+		Where("task_id = ?", req.TaskId).
+		Order("create_at DESC").
+		Find(&records).Error; err != nil {
+		return nil, exception.NewInternalServerError("query task record error, %s", err)
+	}
 
 	set := task.NewRecordSet()
-
-	rows, err := queryStmt.Query(args...)
-	if err != nil {
-		return nil, err
+	set.Total = total
+	for i := range records {
+		set.Add(modelToDetail(&records[i]))
 	}
-	for rows.Next() {
-		rc := task.NewDefaultTaskRecord()
-		rows.Scan(
-			&rc.InstanceId, &rc.Name, &rc.IsSuccess, &rc.Message,
-			&rc.TaskId, &rc.CreateAt,
-		)
-		set.Add(rc)
-	}
-
-	// 获取total SELECT COUNT(*) FROMT t Where ....
-	countSQL, args := query.BuildCount()
-	countStmt, err := s.db.Prepare(countSQL)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
-	}
-
-	defer countStmt.Close()
-	err = countStmt.QueryRow(args...).Scan(&set.Total)
-	if err != nil {
-		return nil, exception.NewInternalServerError(err.Error())
-	}
-
 	return set, nil
 }

@@ -1,0 +1,279 @@
+package store
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ahwhy/yCmdb/apps/resource"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// SaveResource 在事务中保存资源主数据(meta/spec/cost/status/tag)。
+// 已存在则更新，标签采用"先删后插"保证与传入的标签集合一致。
+func SaveResource(tx *gorm.DB, res *resource.Resource) error {
+	if res == nil {
+		return fmt.Errorf("resource is nil")
+	}
+	if res.Meta == nil || res.Meta.Id == "" {
+		return fmt.Errorf("resource meta.id is required")
+	}
+
+	meta, spec, cost, status, tags, err := ToRecords(res)
+	if err != nil {
+		return err
+	}
+
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(meta).Error; err != nil {
+		return fmt.Errorf("save resource meta error, %s", err)
+	}
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(spec).Error; err != nil {
+		return fmt.Errorf("save resource spec error, %s", err)
+	}
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(cost).Error; err != nil {
+		return fmt.Errorf("save resource cost error, %s", err)
+	}
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(status).Error; err != nil {
+		return fmt.Errorf("save resource status error, %s", err)
+	}
+
+	if err := tx.Where("resource_id = ?", res.Meta.Id).Delete(&ResourceTag{}).Error; err != nil {
+		return fmt.Errorf("delete resource tag error, %s", err)
+	}
+	if len(tags) > 0 {
+		if err := tx.Create(&tags).Error; err != nil {
+			return fmt.Errorf("save resource tag error, %s", err)
+		}
+	}
+
+	return nil
+}
+
+// DeleteResources 在事务中删除资源的全部数据。
+func DeleteResources(tx *gorm.DB, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceTag{}).Error; err != nil {
+		return fmt.Errorf("delete resource tag error, %s", err)
+	}
+	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceCost{}).Error; err != nil {
+		return fmt.Errorf("delete resource cost error, %s", err)
+	}
+	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceStatus{}).Error; err != nil {
+		return fmt.Errorf("delete resource status error, %s", err)
+	}
+	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceSpec{}).Error; err != nil {
+		return fmt.Errorf("delete resource spec error, %s", err)
+	}
+	if err := tx.Where("id IN ?", ids).Delete(&ResourceMeta{}).Error; err != nil {
+		return fmt.Errorf("delete resource meta error, %s", err)
+	}
+	return nil
+}
+
+// LoadResources 按 id 批量加载完整资源，返回顺序与 ids 一致。
+func LoadResources(db *gorm.DB, ids []string) ([]*resource.Resource, error) {
+	if len(ids) == 0 {
+		return []*resource.Resource{}, nil
+	}
+
+	var metas []ResourceMeta
+	if err := db.Where("id IN ?", ids).Find(&metas).Error; err != nil {
+		return nil, fmt.Errorf("load resource meta error, %s", err)
+	}
+	var specs []ResourceSpec
+	if err := db.Where("resource_id IN ?", ids).Find(&specs).Error; err != nil {
+		return nil, fmt.Errorf("load resource spec error, %s", err)
+	}
+	var costs []ResourceCost
+	if err := db.Where("resource_id IN ?", ids).Find(&costs).Error; err != nil {
+		return nil, fmt.Errorf("load resource cost error, %s", err)
+	}
+	var statuses []ResourceStatus
+	if err := db.Where("resource_id IN ?", ids).Find(&statuses).Error; err != nil {
+		return nil, fmt.Errorf("load resource status error, %s", err)
+	}
+	var tags []ResourceTag
+	if err := db.Where("resource_id IN ?", ids).Order("weight ASC, id ASC").Find(&tags).Error; err != nil {
+		return nil, fmt.Errorf("load resource tag error, %s", err)
+	}
+
+	metaMap := make(map[string]*ResourceMeta, len(metas))
+	for i := range metas {
+		m := metas[i]
+		metaMap[m.Id] = &m
+	}
+	specMap := make(map[string]*ResourceSpec, len(specs))
+	for i := range specs {
+		sp := specs[i]
+		specMap[sp.ResourceId] = &sp
+	}
+	costMap := make(map[string]*ResourceCost, len(costs))
+	for i := range costs {
+		c := costs[i]
+		costMap[c.ResourceId] = &c
+	}
+	statusMap := make(map[string]*ResourceStatus, len(statuses))
+	for i := range statuses {
+		st := statuses[i]
+		statusMap[st.ResourceId] = &st
+	}
+	tagMap := make(map[string][]*ResourceTag, len(ids))
+	for i := range tags {
+		tg := tags[i]
+		tagMap[tg.ResourceId] = append(tagMap[tg.ResourceId], &tg)
+	}
+
+	out := make([]*resource.Resource, 0, len(ids))
+	for _, id := range ids {
+		meta, ok := metaMap[id]
+		if !ok {
+			continue
+		}
+		out = append(out, FromRecords(meta, specMap[id], costMap[id], statusMap[id], tagMap[id]))
+	}
+	return out, nil
+}
+
+// ApplyFilters 为资源检索构造过滤条件，查询主表别名固定为 m/spsc/st。
+func ApplyFilters(db *gorm.DB, req *resource.SearchRequest) *gorm.DB {
+	query := db.Table("resource_meta m").
+		Joins("LEFT JOIN resource_spec spsc ON spsc.resource_id = m.id").
+		Joins("LEFT JOIN resource_status st ON st.resource_id = m.id")
+
+	if req == nil {
+		return query
+	}
+
+	if req.Domain != "" {
+		query = query.Where("m.domain = ?", req.Domain)
+	}
+	if req.Namespace != "" {
+		query = query.Where("m.namespace = ?", req.Namespace)
+	}
+	if req.Env != "" {
+		query = query.Where("m.env = ?", req.Env)
+	}
+	if req.UsageMode != nil {
+		query = query.Where("m.usage_mode = ?", int32(*req.UsageMode))
+	}
+	if req.Vendor != nil {
+		query = query.Where("spsc.vendor = ?", int32(*req.Vendor))
+	}
+	if req.Owner != "" {
+		query = query.Where("spsc.owner = ?", req.Owner)
+	}
+	if req.Type != nil {
+		query = query.Where("spsc.resource_type = ?", int32(*req.Type))
+	}
+	if req.Status != "" {
+		query = query.Where("st.phase = ?", req.Status)
+	}
+
+	// 标签过滤使用 EXISTS 子查询，避免 JOIN 导致结果重复
+	for i := range req.Tags {
+		selector := req.Tags[i]
+		if selector == nil || selector.Key == "" {
+			continue
+		}
+		sub := db.Table("resource_tag t").Select("1").Where("t.resource_id = m.id")
+		sub = sub.Where("t.t_key LIKE ?", strings.ReplaceAll(selector.Key, ".*", "%"))
+
+		conditions := []string{}
+		args := []interface{}{}
+		op := normalizeOperator(selector.Opertor)
+		for _, v := range selector.Values {
+			conditions = append(conditions, fmt.Sprintf("t.t_value %s ?", op))
+			args = append(args, strings.ReplaceAll(v, ".*", "%"))
+		}
+		if len(conditions) > 0 {
+			relationship := " OR "
+			if op == "NOT LIKE" || op == "!=" {
+				relationship = " AND "
+			}
+			sub = sub.Where(fmt.Sprintf("( %s )", strings.Join(conditions, relationship)), args...)
+		}
+		query = query.Where("EXISTS (?)", sub)
+	}
+
+	if req.Keywords != "" {
+		like := "%" + req.Keywords + "%"
+		query = query.Where("(spsc.name LIKE ? OR m.id = ? OR st.private_ip LIKE ? OR st.public_ip LIKE ?)",
+			like,
+			req.Keywords,
+			req.Keywords+"%",
+			req.Keywords+"%",
+		)
+	}
+
+	return query
+}
+
+func normalizeOperator(op string) string {
+	switch strings.ToUpper(strings.TrimSpace(op)) {
+	case "LIKE", "=~":
+		return "LIKE"
+	case "NOT LIKE", "!~":
+		return "NOT LIKE"
+	case "!=":
+		return "!="
+	default:
+		return "="
+	}
+}
+
+// Search 执行资源检索：先统计总数，再取当前页 id，最后批量加载详情。
+func Search(db *gorm.DB, req *resource.SearchRequest) (*resource.ResourceSet, error) {
+	if req == nil {
+		req = resource.NewSearchRequest()
+	}
+	set := resource.NewResourceSet()
+
+	var total int64
+	if err := ApplyFilters(db, req).Select("COUNT(DISTINCT m.id)").Scan(&total).Error; err != nil {
+		return nil, fmt.Errorf("count resource error, %s", err)
+	}
+	set.Total = total
+	if total == 0 {
+		return set, nil
+	}
+
+	type idRow struct {
+		Id string `gorm:"column:id"`
+	}
+	var rows []idRow
+	pageSize := req.PageSizeValue()
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	offset := req.PageOffset()
+	if offset < 0 {
+		offset = 0
+	}
+	query := ApplyFilters(db, req).
+		Select("m.id AS id").
+		Order("m.create_at DESC, m.id DESC").
+		Offset(int(offset)).
+		Limit(int(pageSize))
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("query resource ids error, %s", err)
+	}
+	if len(rows) == 0 {
+		return set, nil
+	}
+
+	ids := make([]string, 0, len(rows))
+	for i := range rows {
+		ids = append(ids, rows[i].Id)
+	}
+	resources, err := LoadResources(db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range resources {
+		set.Add(resources[i])
+	}
+	return set, nil
+}

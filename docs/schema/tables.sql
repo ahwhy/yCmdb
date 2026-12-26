@@ -209,6 +209,10 @@ CREATE TABLE `resource_meta` (
   `tag_hash` varchar(255) NOT NULL COMMENT '标签数据Hash',
   `relation_hash` varchar(255) NOT NULL COMMENT '关系数据Hash',
   `custom_hash` varchar(255) NOT NULL COMMENT '资源自定义属性Hash',
+  `detete_at` bigint(20) NOT NULL DEFAULT 0 COMMENT '删除时间',
+  `detete_by` varchar(64) NOT NULL DEFAULT '' COMMENT '删除人',
+  `sync_by` varchar(64) NOT NULL DEFAULT '' COMMENT '同步人',
+  `extra` text NOT NULL COMMENT '扩展属性',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_domain` (`domain`) USING HASH,
   KEY `idx_namespace` (`namespace`) USING HASH,
@@ -304,6 +308,7 @@ DROP TABLE IF EXISTS `resource_status`;
 CREATE TABLE `resource_status` (
   `resource_id` varchar(64) NOT NULL COMMENT '资源Id',
   `phase` varchar(255) NOT NULL COMMENT '资源当前状态',
+  `describe` varchar(255) NOT NULL DEFAULT '' COMMENT '资源当前状态描述',
   `lock_mode` varchar(255) NOT NULL COMMENT '实例锁定模式; Unlock：正常；ManualLock：手动触发锁定；LockByExpiration：实例过期自动锁定；LockByRestoration：实例回滚前的自动锁定；LockByDiskQuota：实例空间满自动锁定',
   `lock_reason` varchar(255) NOT NULL COMMENT '锁定原因',
   `public_ip` varchar(255) NOT NULL COMMENT '公网IP, 或者域名',

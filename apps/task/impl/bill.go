@@ -79,14 +79,23 @@ func (s *service) syncBill(ctx context.Context, secret *secret.Secret, t *task.T
 				return
 			}
 
-			// 调用bill服务保持数据
+			// 调用bill服务保存数据
 			for i := range p.Data.Items {
 				target := p.Data.Items[i]
 				b, err := s.bill.SyncBill(ctx, target)
+				var detail *task.Record
 				if err != nil {
 					s.log.Warnf("save bill error, %s", err)
+					detail = task.NewSyncFailedRecord(t.Id, target.InstanceId, target.InstanceName, err.Error())
 				} else {
-					s.log.Debugf("save host %s to db", b.ShortDesc())
+					if b != nil {
+						s.log.Debugf("save bill %s to db", b.ShortDesc())
+					}
+					detail = task.NewSyncSucceedRecord(t.Id, target.InstanceId, target.InstanceName)
+				}
+				t.AddDetail(detail)
+				if err := s.insertTaskDetail(ctx, detail); err != nil {
+					s.log.Errorf("update detail error, %s", err)
 				}
 			}
 		}

@@ -1,16 +1,14 @@
 package impl
 
 import (
-	"database/sql"
-
-	"github.com/ahwhy/yCmdb/conf"
 	"github.com/ahwhy/yCmdb/apps"
-	"github.com/ahwhy/yCmdb/apps/host"
 	"github.com/ahwhy/yCmdb/apps/secret"
+	"github.com/ahwhy/yCmdb/conf"
 
 	"github.com/infraboard/mcube/logger"
 	"github.com/infraboard/mcube/logger/zap"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 var (
@@ -19,21 +17,23 @@ var (
 )
 
 type service struct {
-	db   *sql.DB
-	log  logger.Logger
-	host host.ServiceServer
+	db  *gorm.DB
+	log logger.Logger
+
 	secret.UnimplementedServiceServer
 }
 
 func (s *service) Config() error {
-	db, err := conf.C().MySQL.GetDB()
+	orm, err := conf.C().MySQL.ORM()
 	if err != nil {
 		return err
 	}
+	if conf.C().Log.Level == "debug" {
+		orm = orm.Debug()
+	}
 
 	s.log = zap.L().Named(s.Name())
-	s.db = db
-	s.host = apps.GetGrpcApp(host.AppName).(host.ServiceServer)
+	s.db = orm
 
 	return nil
 }

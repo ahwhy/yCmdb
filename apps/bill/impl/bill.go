@@ -10,6 +10,9 @@ import (
 )
 
 func (s *service) SyncBill(ctx context.Context, req *bill.Bill) (*bill.Bill, error) {
+	if req == nil || req.Cost == nil {
+		return nil, exception.NewBadRequest("bill and cost required")
+	}
 	stmt, err := s.db.PrepareContext(ctx, insertBillSQL)
 	if err != nil {
 		return nil, err
@@ -19,8 +22,8 @@ func (s *service) SyncBill(ctx context.Context, req *bill.Bill) (*bill.Bill, err
 	y, m := req.YearMonth()
 
 	_, err = stmt.ExecContext(ctx,
-		req.Vendor, y, m, req.OwnerId, req.OwnerName, req.ProductType, req.ProductCode, req.ProductDetail,
-		req.PayMode, req.OrderId, req.InstanceId, req.InstanceName, req.Year, req.Day, req.InstanceConfig,
+		int32(req.Vendor), y, m, req.OwnerId, req.OwnerName, req.ProductType, req.ProductCode, req.ProductDetail,
+		int32(req.PayMode), req.OrderId, req.InstanceId, req.InstanceName, "", "", req.InstanceConfig,
 		req.RegionCode, req.RegionName, req.Cost.SalePrice, req.Cost.SaveCost, req.Cost.RealCost, req.Cost.CreditPay,
 		req.Cost.VoucherPay, req.Cost.CashPay, req.Cost.StoredcardPay, req.Cost.OutstandingAmount, req.TaskId,
 	)

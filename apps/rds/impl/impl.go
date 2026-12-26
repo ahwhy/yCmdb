@@ -1,15 +1,14 @@
 package impl
 
 import (
-	"database/sql"
-
 	"github.com/ahwhy/yCmdb/apps"
 	"github.com/ahwhy/yCmdb/apps/rds"
 	"github.com/ahwhy/yCmdb/conf"
-	
+
 	"github.com/infraboard/mcube/logger"
 	"github.com/infraboard/mcube/logger/zap"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 var (
@@ -18,20 +17,23 @@ var (
 )
 
 type service struct {
-	db  *sql.DB
+	db  *gorm.DB
 	log logger.Logger
 
 	rds.UnimplementedServiceServer
 }
 
 func (s *service) Config() error {
-	db, err := conf.C().MySQL.GetDB()
+	orm, err := conf.C().MySQL.ORM()
 	if err != nil {
 		return err
 	}
+	if conf.C().Log.Level == "debug" {
+		orm = orm.Debug()
+	}
 
 	s.log = zap.L().Named(s.Name())
-	s.db = db
+	s.db = orm
 
 	return nil
 }

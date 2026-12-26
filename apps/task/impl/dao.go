@@ -8,55 +8,34 @@ import (
 )
 
 func (s *service) insert(ctx context.Context, t *task.Task) error {
-	stmt, err := s.db.Prepare(insertTaskSQL)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-
-	_, err = stmt.Exec(
-		t.Id, t.Region, t.ResourceType, t.SecretId, t.SecretDescription, t.Timeout,
-		t.Status, t.Message, t.StartAt, t.EndAt, t.TotalSucceed, t.TotalFailed,
-	)
-	if err != nil {
+	if err := s.db.WithContext(ctx).Create(taskToModel(t)).Error; err != nil {
 		return fmt.Errorf("save task info error, %s", err)
 	}
-
 	return nil
 }
 
 func (s *service) update(ctx context.Context, t *task.Task) error {
-	stmt, err := s.db.Prepare(updateTaskSQL)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-
-	_, err = stmt.Exec(
-		t.Status, t.Message, t.EndAt, t.TotalSucceed, t.TotalFailed, t.Id,
-	)
+	err := s.db.WithContext(ctx).Model(&TaskModel{}).
+		Where("id = ?", t.Id).
+		Updates(map[string]interface{}{
+			"status":        int32(t.Status),
+			"message":       t.Message,
+			"end_at":        t.EndAt,
+			"total_succeed": t.TotalSucceed,
+			"total_failed":  t.TotalFailed,
+		}).Error
 	if err != nil {
 		return fmt.Errorf("update task info error, %s", err)
 	}
-
 	return nil
 }
 
 func (s *service) insertTaskDetail(ctx context.Context, detail *task.Record) error {
-	stmt, err := s.db.Prepare(updateTaskRecordSQL)
-	if err != nil {
-		return err
+	if detail == nil {
+		return nil
 	}
-	defer stmt.Close()
-
-	_, err = stmt.Exec(
-		detail.InstanceId, detail.Name, detail.IsSuccess, detail.Message,
-		detail.TaskId, detail.CreateAt,
-	)
-	if err != nil {
-		return fmt.Errorf("insert or update task %s detail info error, %s", detail.TaskId, err)
+	if err := s.db.WithContext(ctx).Create(detailToModel(detail)).Error; err != nil {
+		return fmt.Errorf("insert task %s detail info error, %s", detail.TaskId, err)
 	}
-
 	return nil
 }
-
