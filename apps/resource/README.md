@@ -42,11 +42,12 @@
 
 ### 监控标签
 
-使用2个标签:
-+ prometheus.io/node/enabled = "true"   meta:{"point": "9100:/metrics"}
-+ prometheus.io/appv1/enabled = "true" meta:{"point": "9100:/metrics"}
+使用 3 个可选标签(标签 key 中的 `<name>` 为自定义标识, 如 node、appv1):
++ prometheus.io/<name>/enabled = "true"   是否开启采集
++ prometheus.io/<name>/port = "9100"      采集端口(可选; 默认 HOST=9100, RDS=6221)
++ prometheus.io/<name>/path = "/metrics"  采集路径(可选; 默认 /metrics)
 
-比如搜索 prometheus.io/%/enabled = "true"
+检索时使用 `prometheus.io/.*/enabled=true` 过滤(接口 `GET /resource/discovery/prometheus` 会自动附加该条件)。
 
 ```json
 [
@@ -56,7 +57,7 @@
             "domain": "admin",
             "namespace": "default",
             "env": "prod",
-            "accout": "acount11",
+            "account": "acount11",
             "vendor": "ali_yun",
             "region": "hangzou",
             "instance_id":"ins-xxxxx"

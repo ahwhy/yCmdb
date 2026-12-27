@@ -111,6 +111,8 @@ func (s *service) QueryRDS(ctx context.Context, req *rds.QueryRDSRequest) (*rds.
 		req = &rds.QueryRDSRequest{}
 	}
 	sreq := resource.NewSearchRequest()
+	sreq.Keywords = req.Keywords
+	sreq.Vendor = req.Vendor
 	if req.Page != nil {
 		sreq.Page = req.Page
 	}

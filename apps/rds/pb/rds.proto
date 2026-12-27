@@ -115,4 +115,10 @@ message QueryRDSRequest {
     // 分页参数
     // @gotags: json:"page"
     infraboard.mcube.page.PageRequest page = 1;
+    // 厂商过滤, 可选; 未传时不过滤
+    // @gotags: json:"vendor"
+    optional ahwhy.yCmdb.resource.VENDOR vendor = 2;
+    // 关键字参数, 匹配资源名称/ID/公网私网 IP
+    // @gotags: json:"keywords"
+    string keywords = 3;
 }

@@ -99,6 +99,18 @@ func TestITRDSLifecycle(t *testing.T) {
 		t.Fatalf("rds slice/extra not persisted: %+v", got.Describe)
 	}
 
+	// 关键字 + 厂商组合过滤
+	tencentVendor := resource.VENDOR_TENCENT
+	huaweiVendor := resource.VENDOR_HUAWEI
+	set, err = svc.QueryRDS(ctx, &rds.QueryRDSRequest{Keywords: "it-rds-1", Vendor: &tencentVendor})
+	if err != nil || set.Total != 1 || len(set.Items) != 1 {
+		t.Fatalf("query rds by keywords+vendor expect 1, got total=%d err=%v", set.Total, err)
+	}
+	set, err = svc.QueryRDS(ctx, &rds.QueryRDSRequest{Keywords: "it-rds-1", Vendor: &huaweiVendor})
+	if err != nil || set.Total != 0 {
+		t.Fatalf("query rds by HUAWEI expect 0, got total=%d err=%v", set.Total, err)
+	}
+
 	// 更新同一资源
 	r.Describe.Cpu = 8
 	r.Describe.SecurityIpList = []string{"10.0.0.0/8"}

@@ -66,12 +66,23 @@ func NewSearchRequestFromHTTP(r *http.Request) (*SearchRequest, error) {
 	}
 
 	rtStr := qs.Get("resource_type")
+	if rtStr == "" {
+		rtStr = qs.Get("type")
+	}
 	if rtStr != "" {
 		rt, err := ParseTYPEFromString(rtStr)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("invalid resource_type %q: %s", rtStr, err)
 		}
 		req.Type = &rt
+	}
+
+	if vStr := qs.Get("vendor"); vStr != "" {
+		vendor, err := ParseVENDORFromString(vStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid vendor %q: %s", vStr, err)
+		}
+		req.Vendor = &vendor
 	}
 
 	tgStr := qs.Get("tag")

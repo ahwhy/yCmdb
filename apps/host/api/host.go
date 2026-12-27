@@ -26,7 +26,11 @@ func (h *handler) CreateHost(r *restful.Request, w *restful.Response) {
 }
 
 func (h *handler) QueryHost(r *restful.Request, w *restful.Response) {
-	req := host.NewQueryHostRequestFromHTTP(r.Request)
+	req, err := host.NewQueryHostRequestFromHTTP(r.Request)
+	if err != nil {
+		response.Failed(w, exception.NewBadRequest(err.Error()))
+		return
+	}
 	set, err := h.service.QueryHost(r.Request.Context(), req)
 	if err != nil {
 		response.Failed(w, err)

@@ -78,7 +78,7 @@ func TestQueryRDS(t *testing.T) {
 	c := newRDSContainer(svc)
 
 	rec := httptest.NewRecorder()
-	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/yCmdb/api/v1/rds/rds?page_size=5&page_number=3", nil))
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/yCmdb/api/v1/rds/rds?page_size=5&page_number=3&keywords=rm-1&vendor=TENCENT", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -86,8 +86,18 @@ func TestQueryRDS(t *testing.T) {
 	if svc.queryReq == nil || svc.queryReq.Page.GetPageSize() != 5 || svc.queryReq.Page.GetPageNumber() != 3 {
 		t.Fatalf("unexpected query request: %+v", svc.queryReq)
 	}
+	if svc.queryReq.Keywords != "rm-1" || svc.queryReq.Vendor == nil || *svc.queryReq.Vendor != resource.VENDOR_TENCENT {
+		t.Fatalf("unexpected filters: keywords=%q vendor=%v", svc.queryReq.Keywords, svc.queryReq.Vendor)
+	}
 	var out rds.RDSSet
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.GetTotal() != 1 {
 		t.Fatalf("unexpected body: %s (err=%v)", rec.Body.String(), err)
+	}
+
+	// 非法 vendor 返回 400
+	rec = httptest.NewRecorder()
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/yCmdb/api/v1/rds/rds?vendor=NOTEXIST", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid vendor status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
 }

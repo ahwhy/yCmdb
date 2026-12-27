@@ -102,6 +102,18 @@ func TestITHostLifecycle(t *testing.T) {
 		t.Fatalf("query host expect 1, got total=%d items=%d", set.Total, len(set.Items))
 	}
 
+	// 关键字 + 厂商组合过滤
+	aliVendor := resource.VENDOR_ALIYUN
+	tencentVendor := resource.VENDOR_TENCENT
+	set, err = svc.QueryHost(ctx, &host.QueryHostRequest{Keywords: "it-host-1", Vendor: &aliVendor})
+	if err != nil || set.Total != 1 {
+		t.Fatalf("query host by ALIYUN expect 1, got total=%d err=%v", set.Total, err)
+	}
+	set, err = svc.QueryHost(ctx, &host.QueryHostRequest{Keywords: "it-host-1", Vendor: &tencentVendor})
+	if err != nil || set.Total != 0 {
+		t.Fatalf("query host by TENCENT expect 0, got total=%d err=%v", set.Total, err)
+	}
+
 	// PUT 更新
 	upd, err := svc.DescribeHost(ctx, host.NewDescribeHostRequestWithID(id))
 	if err != nil {

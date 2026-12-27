@@ -68,7 +68,7 @@ func (i *Spec) Hash() string {
 func (s *ResourceSet) PrometheusFormat() (targets []*PrometheusTarget) {
 	for i := range s.Items {
 		item := s.Items[i]
-		if item.GetTagValueOne(PROMETHEUS_SCRAPE) == "true" {
+		if item.IsPrometheusScrapeEnabled() {
 			t, err := item.PrometheusTarget()
 			if err != nil {
 				zap.L().Errorf("new Prometheus Target errror, %s", err)

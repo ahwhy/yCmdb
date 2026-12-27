@@ -113,6 +113,7 @@ func (s *service) QueryHost(ctx context.Context, req *host.QueryHostRequest) (*h
 	}
 	sreq := resource.NewSearchRequest()
 	sreq.Keywords = req.Keywords
+	sreq.Vendor = req.Vendor
 	if req.Page != nil {
 		sreq.Page = req.Page
 	}

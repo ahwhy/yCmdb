@@ -52,7 +52,11 @@ func (h *handler) Registry(ws *restful.WebService) {
 		Returns(200, "OK", rds.RDS{}))
 
 	ws.Route(ws.GET("/rds").To(h.QueryRDS).
-		Doc("查询 RDS 实例列表").
+		Doc("查询 RDS 实例列表, 支持 page_size/page_number/keywords/vendor 参数").
+		Param(ws.QueryParameter("page_size", "分页大小(默认 20, 最大 200)").DataType("integer")).
+		Param(ws.QueryParameter("page_number", "页码, 从 1 开始").DataType("integer")).
+		Param(ws.QueryParameter("keywords", "关键字, 匹配资源名称/ID/公网私网 IP").DataType("string")).
+		Param(ws.QueryParameter("vendor", "云厂商: ALIYUN/TENCENT/HUAWEI/VSPHERE/AMAZON").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(label.Resource, h.Name()).
 		Metadata(label.Action, label.List.Value()).

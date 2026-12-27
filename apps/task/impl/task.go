@@ -160,7 +160,7 @@ func (s *service) queryTasks(ctx context.Context, req *task.QueryTaskRequest) *g
 	}
 	if req.Keywords != "" {
 		like := "%" + req.Keywords + "%"
-		q = q.Where("id LIKE ? OR message LIKE ? OR credential_desc LIKE ?", like, like, like)
+		q = q.Where("(id LIKE ? OR message LIKE ? OR credential_desc LIKE ?)", like, like, like)
 	}
 	return q
 }

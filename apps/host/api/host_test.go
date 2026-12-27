@@ -96,7 +96,7 @@ func TestQueryHost(t *testing.T) {
 	svc := &fakeHostService{}
 	c := newHostContainer(svc)
 
-	rec := doRequest(t, c, http.MethodGet, "/yCmdb/api/v1/host/hosts?page_size=10&page_number=2&keywords=web", "")
+	rec := doRequest(t, c, http.MethodGet, "/yCmdb/api/v1/host/hosts?page_size=10&page_number=2&keywords=web&vendor=TENCENT", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -109,11 +109,20 @@ func TestQueryHost(t *testing.T) {
 	if svc.queryReq.Keywords != "web" {
 		t.Fatalf("keywords = %q, want web", svc.queryReq.Keywords)
 	}
+	if svc.queryReq.Vendor == nil || *svc.queryReq.Vendor != resource.VENDOR_TENCENT {
+		t.Fatalf("vendor = %v, want TENCENT", svc.queryReq.Vendor)
+	}
 	var out struct {
 		Total int64 `json:"total"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Total != 1 {
 		t.Fatalf("unexpected body: %s (err=%v)", rec.Body.String(), err)
+	}
+
+	// 非法 vendor 返回 400
+	rec = doRequest(t, c, http.MethodGet, "/yCmdb/api/v1/host/hosts?vendor=NOTEXIST", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid vendor status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
 }
 

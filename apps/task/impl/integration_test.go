@@ -102,4 +102,42 @@ func TestITTaskLifecycle(t *testing.T) {
 	if recSet.Total != 2 || len(recSet.Items) != 2 {
 		t.Fatalf("query task record expect 2, got total=%d items=%d", recSet.Total, len(recSet.Items))
 	}
+
+	// 组合过滤: resource_type 与 keywords 之间必须用 AND 正确结合(OR 条件需加括号)
+	otherID := "it-task-2"
+	cleanupTaskIT(t, db, otherID)
+	defer cleanupTaskIT(t, db, otherID)
+	other := &task.Task{
+		Id:                otherID,
+		Region:            "ap-shanghai",
+		ResourceType:      resource.TYPE_RDS,
+		SecretId:          "it-secret-2",
+		SecretDescription: "it-rds-secret",
+		Timeout:           600,
+		StartAt:           1500,
+	}
+	if err := svc.insert(ctx, other); err != nil {
+		t.Fatalf("insert other task error: %s", err)
+	}
+
+	// keywords "one failed" 仅命中 HOST 任务的 message, 按 RDS 过滤时应为 0 条
+	rdsType := resource.TYPE_RDS
+	rdsSet, err := svc.QueryTask(ctx, &task.QueryTaskRequest{ResourceType: &rdsType, Keywords: "one failed", PageSize: 10, PageNumber: 1})
+	if err != nil {
+		t.Fatalf("query task by rds+keywords error: %s", err)
+	}
+	if rdsSet.Total != 0 {
+		t.Fatalf("resource_type=RDS with keywords matching HOST task should return 0, got %d", rdsSet.Total)
+	}
+	// 按 RDS 过滤 + 匹配自身 secret 描述应命中 1 条
+	rdsSet, err = svc.QueryTask(ctx, &task.QueryTaskRequest{ResourceType: &rdsType, Keywords: "it-rds-secret", PageSize: 10, PageNumber: 1})
+	if err != nil || rdsSet.Total != 1 {
+		t.Fatalf("query task by rds+keywords expect 1, got total=%d err=%v", rdsSet.Total, err)
+	}
+	// 按 HOST 过滤 + keywords 命中第一条任务
+	hostType := resource.TYPE_HOST
+	hostSet, err := svc.QueryTask(ctx, &task.QueryTaskRequest{ResourceType: &hostType, Keywords: "it-ak-0001", PageSize: 10, PageNumber: 1})
+	if err != nil || hostSet.Total != 1 || hostSet.Items[0].Id != id {
+		t.Fatalf("query task by host+keywords expect task %s, got %+v err=%v", id, hostSet, err)
+	}
 }

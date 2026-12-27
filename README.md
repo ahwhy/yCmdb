@@ -140,6 +140,12 @@ pool_size = 16
 | rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` |
 | bill | `/yCmdb/api/v1/bill` | `GET /bills`、`POST /bills/confirm`、`DELETE /bills?task_id=` |
 
+查询参数说明：
+
+- 资源检索 `/resource/search`：`keywords`、`domain`、`namespace`、`env`、`vendor`、`resource_type`（兼容 `type`）、`usage_mode`、`status`、`owner`、`tag`（支持 `=`/`!=`/`=~`/`!~` 与 `.*` 通配，多个条件用 `&` 连接）、`with_tags`、`page_size`、`page_number`。
+- 主机列表 `/host/hosts` 与 RDS 列表 `/rds/rds`：`keywords`、`vendor`、`page_size`、`page_number`。
+- Prometheus 服务发现：为资源打上 `prometheus.io/<name>/enabled=true` 标签（可选 `prometheus.io/<name>/port`、`prometheus.io/<name>/path`，默认 HOST 端口 9100、RDS 端口 6221），`GET /resource/discovery/prometheus` 返回 Prometheus `file_sd_configs` 目标格式 `[{"targets":["ip:port"],"labels":{...}}]`。
+
 权限说明：`host`、`secret`（除 `credential_types`）、`task`、`rds`、`bill` 接口同时开启 Token 校验与 RBAC 校验；`resource/search`、`resource/discovery/prometheus`、`secret/credential_types` 仅校验 Token。非超级管理员需在 mcenter 中为角色授予对应 endpoint 权限。完整路由与参数定义可通过 `GET /apidocs.json` 获取。
 
 ### 典型调用示例
@@ -168,8 +174,12 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 curl -H "Authorization: Bearer $TOKEN" "$BASE/task/tasks?page_size=20&page_number=1&resource_type=HOST"
 curl -H "Authorization: Bearer $TOKEN" "$BASE/task/tasks/<task_id>/records"
 
-# 4. 检索资源
-curl -H "Authorization: Bearer $TOKEN" "$BASE/resource/search?page_size=20&page_number=1"
+# 4. 检索资源（支持 vendor/resource_type/tag/keywords 等过滤）
+curl -H "Authorization: Bearer $TOKEN" \
+  "$BASE/resource/search?page_size=20&page_number=1&vendor=TENCENT&resource_type=HOST&keywords=web"
+
+# 4.1 Prometheus 服务发现（资源需带 prometheus.io/<name>/enabled=true 标签）
+curl -H "Authorization: Bearer $TOKEN" "$BASE/resource/discovery/prometheus"
 
 # 5. 保存 / 查询 / 更新主机
 #    请求体中 resource 按 meta/spec/cost/status 结构化传入；响应中 resource 字段为扁平序列化
@@ -202,9 +212,9 @@ curl http://127.0.0.1:8050/metrics
 
 账单查询参数：`month=YYYY-MM`、`vendor`（`ALIYUN/TENCENT/HUAWEI/VSPHERE/AMAZON`，大小写不敏感，`ALIYUN` 也可正常过滤）、`domain`、`namespace`、`env`、`account_id`、`region_code`、`product_code`、`instance_id`、`tags=key=value[,key=value]`、`page_size`、`page_number`。
 
-任务查询参数：`page_size`、`page_number`、`keywords`、`resource_type`（如 `HOST`/`RDS`/`BILL`，非法值返回 `400`）。
+任务查询参数：`page_size`、`page_number`、`keywords`（匹配任务 ID/失败信息/凭证描述）、`resource_type`（如 `HOST`/`RDS`/`BILL`，非法值返回 `400`；与 `keywords` 为 AND 组合过滤）。
 
-RDS 管理：`POST /rds` 保存（存在则更新）实例，请求体包含 `resource`、`describe`；`GET /rds` 分页查询。
+RDS 管理：`POST /rds` 保存（存在则更新）实例，请求体包含 `resource`、`describe`；`GET /rds` 分页查询，支持 `keywords`、`vendor` 过滤。
 
 ## 客户端 SDK
 
@@ -305,7 +315,7 @@ go test -count=1 -run IT ./apps/...
 make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 ```
 
-单元测试覆盖各模块请求解析、业务逻辑与 REST 接口（含鉴权元数据、请求体编解码、错误码）；集成测试覆盖资源五表存取与检索、缓存失效/共享失效、审计字段、软删除与恢复、host/rds 生命周期、secret 加密脱敏、task 与记录、账单同步/确认/查询/删除。注意 `provider/*` 与 `client/rpc` 下的部分测试依赖真实云账号或运行中的 mcenter，默认环境会跳过或 panic。
+单元测试覆盖各模块请求解析、业务逻辑与 REST 接口（含鉴权元数据、请求体编解码、错误码、Prometheus 服务发现与通配标签）；集成测试覆盖资源五表存取与检索、缓存失效/共享失效、审计字段、软删除与恢复、host/rds 生命周期与关键字+厂商过滤、secret 加密脱敏、task 与记录（含组合过滤）、账单同步/确认/查询/删除。注意 `provider/*` 与 `client/rpc` 下的部分测试依赖真实云账号或运行中的 mcenter，默认环境会跳过或 panic。
 
 Proto 代码生成：`make gen` 需要本地安装 `protoc`、`protoc-gen-go` 与 `protoc-gen-go-grpc`，生成命令示例见各 `apps/*/pb/*.proto` 文件末尾注释。
 

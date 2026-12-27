@@ -107,17 +107,19 @@ make run CONF=etc/cmdb-api.local.toml
 
 | 模块 | 路由前缀 | 接口 | 说明 | 鉴权 |
 |---|---|---|---|---|
-| resource | `/yCmdb/api/v1/resource` | `GET /search` | 检索资源 | Token |
-| | | `GET /discovery/prometheus` | Prometheus 服务发现 | Token |
+| resource | `/yCmdb/api/v1/resource` | `GET /search` | 检索资源；支持 `keywords/domain/namespace/env/vendor/resource_type(或 type)/usage_mode/status/owner/tag/with_tags` 与分页参数 | Token |
+| | | `GET /discovery/prometheus` | Prometheus 服务发现，自动附加 `prometheus.io/.*/enabled=true` 标签条件 | Token |
 | host | `/yCmdb/api/v1/host` | `POST /hosts`、`GET /hosts`、`GET /hosts/{id}`、`PUT /hosts/{id}`、`PATCH /hosts/{id}`、`DELETE /hosts/{id}` | 主机管理；请求体为 `{"resource":{"meta":{...},"spec":{...},"cost":{...},"status":{...}},"describe":{...}}`（响应中 `resource` 为扁平序列化）；`PUT` 全量替换可编辑字段、`PATCH` 仅更新请求体出现的字段、`DELETE` 为软删除 | Token + RBAC |
 | secret | `/yCmdb/api/v1/secret` | `POST /secrets`、`GET /secrets`、`GET /secrets/{id}`、`DELETE /secrets/{id}` | 凭证管理；响应的 `api_secret` 一律脱敏为 `******` | Token + RBAC |
 | | | `GET /credential_types` | 凭证类型枚举（下拉框字典） | Token |
 | task | `/yCmdb/api/v1/task` | `POST /tasks`、`GET /tasks`、`GET /tasks/{id}`、`GET /tasks/{id}/records` | 资源同步任务（创建后异步执行，用 records 查看逐条结果）；并发已满且排队超时返回 `429`；请求可传 `timeout`(秒) 覆盖默认超时；`GET /tasks` 支持 `page_size/page_number/keywords/resource_type` | Token + RBAC |
-| rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` | RDS 实例保存（`resource` + `describe`）与查询 | Token + RBAC |
+| rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` | RDS 实例保存（`resource` + `describe`）与查询；`GET /rds` 支持 `page_size/page_number/keywords/vendor` | Token + RBAC |
 | bill | `/yCmdb/api/v1/bill` | `GET /bills`、`POST /bills/confirm`、`DELETE /bills?task_id=` | 账单查询 / 确认聚合 / 按任务删除 | Token + RBAC |
 
 账单查询参数：`month=YYYY-MM`、`vendor`（`ALIYUN/TENCENT/HUAWEI/VSPHERE/AMAZON`，大小写不敏感；`ALIYUN` 通过 proto3 `optional` 字段可正常过滤）、`domain`、`namespace`、`env`、`account_id`、`region_code`、`product_code`、`instance_id`、`tags=key=value[,key=value]`、`page_size`、`page_number`。
-任务查询参数：`page_size`、`page_number`、`keywords`、`resource_type`（如 `HOST`/`RDS`/`BILL`，非法值返回 `400`；`HOST=0` 借助 proto3 `optional` 可正常过滤）。
+主机查询参数：`page_size`、`page_number`、`keywords`、`vendor`（非法值返回 `400`）。
+任务查询参数：`page_size`、`page_number`、`keywords`、`resource_type`（如 `HOST`/`RDS`/`BILL`，非法值返回 `400`；`HOST=0` 借助 proto3 `optional` 可正常过滤；与 `keywords` 为 AND 组合过滤）。
+Prometheus 服务发现标签：资源标签 key 为 `prometheus.io/<name>/enabled`（值 `true` 开启采集），可选 `prometheus.io/<name>/port`、`prometheus.io/<name>/path`；未配置端口时 HOST 默认 `9100`、RDS 默认 `6221`。检索接口用 `.*` 通配 `<name>`（转换为 SQL `LIKE %`）。
 `POST /bills/confirm` 请求体为 `{"task_id":"..."}`；`SyncBill` 仅由 task 模块内部通过 gRPC 调用，不暴露 HTTP 接口。
 写接口（`POST`/`PUT`/`PATCH`）的请求必须带 `Content-Type: application/json`，否则 go-restful 无法按 `Consumes` 匹配路由，会返回 `415`。
 所有列表接口的分页参数统一规则：`page_size` 默认 `20`、最大 `200`（超过按 `200` 处理），`page_number` 从 `1` 开始；偏移量有上限保护，避免超大分页参数拖垮数据库或在 32 位构建上发生整型溢出。
@@ -170,7 +172,7 @@ go test -count=1 -run IT ./apps/...
 make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 ```
 
-覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、资源缓存失效/审计字段/软删除与恢复、多实例共享缓存失效（`cache_shared_test.go`）与 Redis 后端校验（`cache_redis_test.go`，无需真实 Redis）、host/rds 生命周期（`PUT`/`PATCH`/软删除）、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测、`resource_type` 参数解析）、账单同步/确认/查询/删除（含 `vendor=ALIYUN` 过滤），以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
+覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、Prometheus 通配标签检索、资源缓存失效/审计字段/软删除与恢复、多实例共享缓存失效（`cache_shared_test.go`）与 Redis 后端校验（`cache_redis_test.go`，无需真实 Redis）、host/rds 生命周期（`PUT`/`PATCH`/软删除、关键字+厂商过滤）、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测、`resource_type` 参数解析、与 `keywords` 组合过滤）、账单同步/确认/查询/删除（含 `vendor=ALIYUN` 过滤），资源检索/主机/RDS 的 REST 接口与 Prometheus 发现（`apps/resource/api/resource_test.go`、`apps/resource/discovery_test.go`），以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
 
 ## 5. 已知问题(后续处理)
 

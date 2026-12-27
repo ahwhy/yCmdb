@@ -314,3 +314,53 @@ func TestITStoreAuditSoftDeleteAndCache(t *testing.T) {
 		t.Fatalf("resurrected resource should be searchable: total=%d", set.Total)
 	}
 }
+
+func TestITStorePrometheusTagWildcardSearch(t *testing.T) {
+	db := openITDB(t)
+	ids := []string{"it-tag-1", "it-tag-2"}
+	cleanupResources(t, db, ids)
+	defer cleanupResources(t, db, ids)
+
+	enabled := sampleResource()
+	enabled.Meta.Id = ids[0]
+	enabled.Spec.Name = "it-tag-search-a"
+	enabled.Spec.Tags = []*resource.Tag{
+		{Purpose: resource.TAG_PURPOSE_THIRDPARTY, Key: "prometheus.io/node/enabled", Value: "true", Weight: 1},
+	}
+	other := sampleResource()
+	other.Meta.Id = ids[1]
+	other.Spec.Name = "it-tag-search-b"
+	other.Spec.Tags = []*resource.Tag{
+		{Purpose: resource.TAG_PURPOSE_THIRDPARTY, Key: "env", Value: "prod", Weight: 1},
+	}
+	for _, res := range []*resource.Resource{enabled, other} {
+		r := res
+		if err := db.Transaction(func(tx *gorm.DB) error { return SaveResource(tx, r) }); err != nil {
+			t.Fatalf("save resource %s error: %s", r.Meta.Id, err)
+		}
+	}
+
+	// Prometheus 采集标签检索: key 中的 .* 作为 LIKE 通配, 应命中 prometheus.io/<name>/enabled
+	req := resource.NewSearchRequest()
+	req.Keywords = "it-tag-search-"
+	req.AddTag(resource.NewPrometheusScrapeTag())
+	set, err := Search(db, req)
+	if err != nil {
+		t.Fatalf("search by prometheus tag error: %s", err)
+	}
+	if set.Total != 1 || len(set.Items) != 1 || set.Items[0].Meta.Id != ids[0] {
+		t.Fatalf("prometheus tag search expect only %s, got total=%d items=%+v", ids[0], set.Total, set.Items)
+	}
+
+	// 普通标签值过滤仍生效
+	req2 := resource.NewSearchRequest()
+	req2.Keywords = "it-tag-search-"
+	req2.AddTag(&resource.TagSelector{Key: "env", Opertor: "=", Values: []string{"prod"}})
+	set, err = Search(db, req2)
+	if err != nil {
+		t.Fatalf("search by env tag error: %s", err)
+	}
+	if set.Total != 1 || set.Items[0].Meta.Id != ids[1] {
+		t.Fatalf("env tag search expect only %s, got total=%d", ids[1], set.Total)
+	}
+}

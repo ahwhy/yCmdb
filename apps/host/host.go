@@ -193,7 +193,9 @@ func (s *HostSet) ToJsonString() string {
 	return string(b)
 }
 
-func NewQueryHostRequestFromHTTP(r *http.Request) *QueryHostRequest {
+// NewQueryHostRequestFromHTTP 从 HTTP 查询参数解析主机列表请求
+// 支持参数: page_size/page_number/keywords/vendor
+func NewQueryHostRequestFromHTTP(r *http.Request) (*QueryHostRequest, error) {
 	qs := r.URL.Query()
 
 	ps := qs.Get("page_size")
@@ -209,13 +211,22 @@ func NewQueryHostRequestFromHTTP(r *http.Request) *QueryHostRequest {
 	if pnUint64 == 0 {
 		pnUint64 = 1
 	}
-	return &QueryHostRequest{
+	req := &QueryHostRequest{
 		Page: &page.PageRequest{
 			PageSize:   psUint64,
 			PageNumber: pnUint64,
 		},
 		Keywords: kw,
 	}
+
+	if v := qs.Get("vendor"); v != "" {
+		vendor, err := resource.ParseVENDORFromString(v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid vendor %q: %s", v, err)
+		}
+		req.Vendor = &vendor
+	}
+	return req, nil
 }
 
 func (req *QueryHostRequest) OffSet() int64 {

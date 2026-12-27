@@ -54,11 +54,23 @@ func NewRDSSet() *RDSSet {
 	}
 }
 
-// NewQueryRDSRequestFromHTTP 从 HTTP 请求解析分页参数
-func NewQueryRDSRequestFromHTTP(r *http.Request) *QueryRDSRequest {
-	return &QueryRDSRequest{
-		Page: request.NewPageRequestFromHTTP(r),
+// NewQueryRDSRequestFromHTTP 从 HTTP 请求解析分页、关键字与厂商过滤参数
+// 支持参数: page_size/page_number/keywords/vendor
+func NewQueryRDSRequestFromHTTP(r *http.Request) (*QueryRDSRequest, error) {
+	qs := r.URL.Query()
+	req := &QueryRDSRequest{
+		Page:     request.NewPageRequestFromHTTP(r),
+		Keywords: qs.Get("keywords"),
 	}
+
+	if v := qs.Get("vendor"); v != "" {
+		vendor, err := resource.ParseVENDORFromString(v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid vendor %q: %s", v, err)
+		}
+		req.Vendor = &vendor
+	}
+	return req, nil
 }
 
 func (s *RDSSet) Add(item *RDS) {

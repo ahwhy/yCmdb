@@ -35,7 +35,7 @@ func (s *service) CreateSecret(ctx context.Context, req *secret.CreateSecretRequ
 func (s *service) querySecret(ctx context.Context, req *secret.QuerySecretRequest) *gorm.DB {
 	q := s.db.WithContext(ctx).Model(&SecretRecord{})
 	if req.Keywords != "" {
-		q = q.Where("description LIKE ? OR api_key = ?",
+		q = q.Where("(description LIKE ? OR api_key = ?)",
 			"%"+req.Keywords+"%",
 			req.Keywords,
 		)
