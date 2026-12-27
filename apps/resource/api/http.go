@@ -1,4 +1,4 @@
-package http
+package api
 
 import (
 	"github.com/ahwhy/yCmdb/apps"
@@ -10,6 +10,9 @@ import (
 	"github.com/infraboard/mcube/logger"
 	"github.com/infraboard/mcube/logger/zap"
 )
+
+// apiName 同时作为 RESTful 路由前缀(/yCmdb/api/v1/resource) 与 mcenter 资源标识(resource)
+const apiName = "resource"
 
 var (
 	h = &handler{}
@@ -28,7 +31,7 @@ func (h *handler) Config() error {
 }
 
 func (h *handler) Name() string {
-	return resource.AppName
+	return apiName
 }
 
 func (h *handler) Version() string {
@@ -48,12 +51,13 @@ func (h *handler) Registry(ws *restful.WebService) {
 		Writes(resource.ResourceSet{}).
 		Returns(200, "OK", resource.ResourceSet{}))
 
-	// 资源发现
+	// 资源发现(供 Prometheus 抓取目标, 需要携带 mcenter 签发的 Token)
 	ws.Route(ws.GET("/discovery/prometheus").To(h.DiscoveryPrometheus).
 		Doc("监控发现(Prometheus)").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(label.Resource, "prometheus_resource").
 		Metadata(label.Action, label.List.Value()).
+		Metadata(label.Auth, label.Enable).
 		Reads(resource.SearchRequest{}).
 		Writes(resource.ResourceSet{}).
 		Returns(200, "OK", resource.ResourceSet{}))

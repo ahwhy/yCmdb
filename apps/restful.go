@@ -1,10 +1,13 @@
 package apps
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/emicklei/go-restful/v3"
+	"github.com/infraboard/mcube/exception"
+	"github.com/infraboard/mcube/http/request"
 	"github.com/infraboard/mcube/http/restful/accessor/form"
 	"github.com/infraboard/mcube/http/restful/accessor/yaml"
 	"github.com/infraboard/mcube/http/restful/accessor/yamlk8s"
@@ -32,7 +35,7 @@ func RegistryRESTfulApp(app RESTfulApp) {
 	restfulApps[app.Name()] = app
 }
 
-// LoadedHttpApp 查询加载成功的服务
+// LoadedRESTfulApp 查询加载成功的服务
 func LoadedRESTfulApp() (apps []string) {
 	for k := range restfulApps {
 		apps = append(apps, k)
@@ -50,7 +53,7 @@ func GetRESTfulApp(name string) RESTfulApp {
 	return app
 }
 
-// LoadHttpApp 装载所有的http app
+// LoadRESTfulApp 装载所有的 restful app
 func LoadRESTfulApp(pathPrefix string, root *restful.Container) {
 	for _, api := range restfulApps {
 		pathPrefix = strings.TrimSuffix(pathPrefix, "/")
@@ -60,6 +63,18 @@ func LoadRESTfulApp(pathPrefix string, root *restful.Container) {
 			Consumes(restful.MIME_JSON, restful.MIME_XML, form.MIME_POST_FORM, form.MIME_MULTIPART_FORM, yaml.MIME_YAML, yamlk8s.MIME_YAML).
 			Produces(restful.MIME_JSON, restful.MIME_XML, yaml.MIME_YAML, yamlk8s.MIME_YAML)
 		api.Registry(ws)
-		root.Add(ws) 
+		root.Add(ws)
 	}
+}
+
+// DecodeJSONBody 解析 JSON 请求体, 解析失败统一转换为 BadRequest 异常
+func DecodeJSONBody(r *restful.Request, v interface{}) error {
+	if err := request.GetDataFromRequest(r.Request, v); err != nil {
+		var apiErr exception.APIException
+		if errors.As(err, &apiErr) {
+			return apiErr
+		}
+		return exception.NewBadRequest("decode request body error, %s", err)
+	}
+	return nil
 }

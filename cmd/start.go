@@ -186,7 +186,7 @@ type service struct {
 
 func (s *service) start() error {
 	s.log.Infof("loaded grpc app: %s", apps.LoadedGrpcApp())
-	s.log.Infof("loaded http app: %s", apps.LoadedHttpApp())
+	s.log.Infof("loaded http app: %s", apps.LoadedRESTfulApp())
 	s.log.Infof("loaded internal app: %s", apps.LoadedInternalApp())
 
 	go s.grpc.Start()
