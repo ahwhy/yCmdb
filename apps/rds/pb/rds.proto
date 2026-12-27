@@ -1,9 +1,9 @@
 syntax = "proto3";
 
 package ahwhy.yCmdb.rds;
-option go_package="github.com/ahwhy/yCmdb/app/rds";
+option go_package="github.com/ahwhy/yCmdb/apps/rds";
 
-import "app/resource/pb/resource.proto";
+import "apps/resource/pb/resource.proto";
 import "github.com/infraboard/mcube/pb/page/page.proto";
 
 service Service {
@@ -12,12 +12,10 @@ service Service {
 }
 
 message RDS {
-    // 资源元数据信息
-    // @gotags: json:"base"
-    ahwhy.yCmdb.resource.Base base = 1;
-    // 资源基础信息
-    // @gotags: json:"information"
-    ahwhy.yCmdb.resource.Information information = 2;
+    // 资源信息(复用统一资源模型)
+    // @gotags: json:"resource"
+    ahwhy.yCmdb.resource.Resource resource = 1;
+    reserved 2;
     // Rds描述信息
     // @gotags: json:"describe"
     Describe describe = 3;

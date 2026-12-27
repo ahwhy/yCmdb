@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	resource "github.com/ahwhy/yCmdb/apps/resource"
 
@@ -17,14 +18,24 @@ const (
 
 func NewDefaultRDS() *RDS {
 	return &RDS{
-		Base:        &resource.Base{},
-		Information: &resource.Information{},
-		Describe:    &Describe{},
+		Resource: resource.NewDefaultResource(resource.TYPE_RDS),
+		Describe: &Describe{},
 	}
 }
 
 func (r *RDS) ShortDesc() string {
-	return fmt.Sprintf("%s %s", r.Information.Name, r.Information.PrivateIp)
+	if r == nil || r.Resource == nil {
+		return ""
+	}
+	name := ""
+	if r.Resource.Spec != nil {
+		name = r.Resource.Spec.Name
+	}
+	ip := ""
+	if r.Resource.Status != nil {
+		ip = strings.Join(r.Resource.Status.PrivateAddress, ",")
+	}
+	return fmt.Sprintf("%s %s", name, ip)
 }
 
 func (d *Describe) Hash() string {

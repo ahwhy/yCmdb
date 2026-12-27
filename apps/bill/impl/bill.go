@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/ahwhy/yCmdb/apps/bill"
-	"github.com/ahwhy/yCmdb/apps/resource"
 	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/infraboard/mcube/exception"
@@ -29,7 +28,7 @@ func (s *service) SyncBill(ctx context.Context, req *bill.Bill) (*bill.Bill, err
 }
 
 // QueryBill 查询按月聚合后的资源账单
-// 注意: proto 中 vendor 为普通枚举(阿里云为 0), 无法区分"未指定", 因此 vendor 为 0 时不做厂商过滤
+// vendor 为 proto3 optional, 未传时不过滤; 传入 ALIYUN(0) 时也会按厂商过滤。
 func (s *service) QueryBill(ctx context.Context, req *bill.QueryBillRequest) (*bill.BillSet, error) {
 	if req == nil {
 		req = &bill.QueryBillRequest{}
@@ -52,8 +51,8 @@ func (s *service) QueryBill(ctx context.Context, req *bill.QueryBillRequest) (*b
 		if req.Env != "" {
 			q = q.Where("br.env = ?", req.Env)
 		}
-		if req.Vendor != resource.VENDOR_ALIYUN {
-			q = q.Where("br.vendor = ?", int32(req.Vendor))
+		if req.Vendor != nil {
+			q = q.Where("br.vendor = ?", int32(*req.Vendor))
 		}
 		if year > 0 && month > 0 {
 			q = q.Where("br.year = ? AND br.month = ?", year, month)

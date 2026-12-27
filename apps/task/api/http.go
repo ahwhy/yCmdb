@@ -53,7 +53,11 @@ func (h *handler) Registry(ws *restful.WebService) {
 		Returns(200, "OK", task.Task{}))
 
 	ws.Route(ws.GET("/tasks").To(h.QueryTask).
-		Doc("查询任务列表").
+		Doc("查询任务列表, 支持 page_size/page_number/keywords/resource_type 参数").
+		Param(ws.QueryParameter("page_size", "分页大小").DataType("integer")).
+		Param(ws.QueryParameter("page_number", "页码").DataType("integer")).
+		Param(ws.QueryParameter("keywords", "关键字").DataType("string")).
+		Param(ws.QueryParameter("resource_type", "资源类型枚举, 如 HOST/RDS/BILL").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(label.Resource, h.Name()).
 		Metadata(label.Action, label.List.Value()).

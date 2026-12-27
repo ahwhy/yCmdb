@@ -1,9 +1,11 @@
 package task
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 
+	"github.com/ahwhy/yCmdb/apps/resource"
 	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/go-playground/validator/v10"
@@ -123,7 +125,9 @@ func (req *CreateTaskRequst) Validate() error {
 	return validate.Struct(req)
 }
 
-func NewQueryTaskRequestFromHTTP(r *http.Request) *QueryTaskRequest {
+// NewQueryTaskRequestFromHTTP 从 HTTP 查询参数解析任务列表请求
+// 支持 page_size/page_number/keywords/resource_type(HOST/RDS/BILL 等枚举名)
+func NewQueryTaskRequestFromHTTP(r *http.Request) (*QueryTaskRequest, error) {
 	qs := r.URL.Query()
 
 	ps := qs.Get("page_size")
@@ -135,11 +139,20 @@ func NewQueryTaskRequestFromHTTP(r *http.Request) *QueryTaskRequest {
 
 	psUint64 = uint64(utils.NormalizePageSize(int64(psUint64)))
 	pnUint64 = uint64(utils.NormalizePageNumber(int64(pnUint64)))
-	return &QueryTaskRequest{
+	req := &QueryTaskRequest{
 		PageSize:   psUint64,
 		PageNumber: pnUint64,
 		Keywords:   kw,
 	}
+
+	if rt := qs.Get("resource_type"); rt != "" {
+		typ, err := resource.ParseTYPEFromString(rt)
+		if err != nil {
+			return nil, fmt.Errorf("invalid resource_type %q: %s", rt, err)
+		}
+		req.ResourceType = &typ
+	}
+	return req, nil
 }
 
 func NewQueryTaskRecordRequest(id string) *QueryTaskRecordRequest {

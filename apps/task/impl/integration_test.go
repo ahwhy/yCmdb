@@ -47,7 +47,7 @@ func TestITTaskLifecycle(t *testing.T) {
 	tk := &task.Task{
 		Id:                id,
 		Region:            "cn-hangzhou",
-		ResourceType:      resource.Type_HOST,
+		ResourceType:      resource.TYPE_HOST,
 		SecretId:          "it-secret-1",
 		SecretDescription: "it-secret[it-ak-0001]",
 		Timeout:           1800,

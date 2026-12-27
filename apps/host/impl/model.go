@@ -5,6 +5,8 @@ import (
 
 	"github.com/ahwhy/yCmdb/apps/host"
 	"github.com/ahwhy/yCmdb/apps/resource"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // HostDescribe 对应 resource_host 表的描述信息
@@ -54,6 +56,7 @@ func describeRecordToHostDescribe(rec *HostDescribe) *host.Describe {
 	d := &host.Describe{
 		Cpu:                     rec.Cpu,
 		Memory:                  rec.Memory,
+		GpuAmount:               rec.GpuAmount,
 		GpuSpec:                 rec.GpuSpec,
 		OsType:                  rec.OsType,
 		OsName:                  rec.OsName,
@@ -71,73 +74,66 @@ func describeRecordToHostDescribe(rec *HostDescribe) *host.Describe {
 	return d
 }
 
-// hostToResource 旧版 Host 模型转换为新版 Resource 模型
+// hostToResource 把 Host 领域对象转换为统一 Resource 模型并写入存储。
+// 主机描述表中的规格信息(CPU/内存/GPU/带宽/序列号)会同步到 resource_spec/resource_meta。
 func hostToResource(h *host.Host) *resource.Resource {
-	if h.Base == nil {
-		h.Base = &resource.Base{}
+	if h == nil {
+		h = host.NewDefaultHost()
 	}
-	if h.Information == nil {
-		h.Information = &resource.Information{}
+	if h.Resource == nil {
+		h.Resource = resource.NewDefaultResource(resource.TYPE_HOST)
 	}
-	if h.Describe == nil {
-		h.Describe = &host.Describe{}
+	res := proto.Clone(h.Resource).(*resource.Resource)
+	if res.Meta == nil {
+		res.Meta = &resource.Meta{}
 	}
-
-	res := resource.LegacyToResource(h.Base, h.Information)
+	if res.Spec == nil {
+		res.Spec = &resource.Spec{}
+	}
+	if res.Cost == nil {
+		res.Cost = &resource.Cost{}
+	}
+	if res.Status == nil {
+		res.Status = &resource.Status{}
+	}
 	res.Spec.ResourceType = resource.TYPE_HOST
-	res.Meta.SerialNumber = h.Describe.SerialNumber
 
 	d := h.Describe
-	res.Spec.Cpu = int32(d.Cpu)
-	res.Spec.Memory = int32(d.Memory)
-	res.Spec.Gpu = d.GpuAmount
-	res.Spec.BandWidth = int32(d.InternetMaxBandwidthOut)
-
-	res.Spec.Tags = resourceTags(h.Information, res.Spec.Tags)
+	if d == nil {
+		d = &host.Describe{}
+	}
+	if d.SerialNumber != "" {
+		res.Meta.SerialNumber = d.SerialNumber
+	}
+	if d.Cpu != 0 {
+		res.Spec.Cpu = int32(d.Cpu)
+	}
+	if d.Memory != 0 {
+		res.Spec.Memory = int32(d.Memory)
+	}
+	if d.GpuAmount != 0 {
+		res.Spec.Gpu = d.GpuAmount
+	}
+	if d.InternetMaxBandwidthOut != 0 {
+		res.Spec.BandWidth = int32(d.InternetMaxBandwidthOut)
+	}
 	return res
 }
 
-// resourceTags 把旧版 tags map 转换为新版标签(保持传入标签及补充)
-func resourceTags(info *resource.Information, exists []*resource.Tag) []*resource.Tag {
-	if len(info.Tags) == 0 {
-		return exists
-	}
-	seen := map[string]bool{}
-	for i := range exists {
-		if exists[i] != nil {
-			seen[exists[i].Key+"\x00"+exists[i].Value] = true
-		}
-	}
-	for k, v := range info.Tags {
-		if k == "" || seen[k+"\x00"+v] {
-			continue
-		}
-		exists = append(exists, &resource.Tag{
-			Purpose: resource.TAG_PURPOSE_THIRDPARTY,
-			Key:     k,
-			Value:   v,
-			Weight:  1,
-		})
-	}
-	return exists
-}
-
-// resourceToHost 新版 Resource + resource_host 记录 转换为旧版 Host 模型
+// resourceToHost 把统一 Resource 模型与 resource_host 记录组装为 Host 领域对象
 func resourceToHost(res *resource.Resource, rec *HostDescribe) *host.Host {
-	base, info := resource.ResourceToLegacy(res)
-	base.ResourceType = resource.Type_HOST
-
-	h := &host.Host{
-		Base:        base,
-		Information: info,
-		Describe:    describeRecordToHostDescribe(rec),
+	out := &host.Host{
+		Resource: res,
+		Describe: describeRecordToHostDescribe(rec),
 	}
-
+	if out.Resource == nil {
+		out.Resource = resource.NewDefaultResource(resource.TYPE_HOST)
+	}
 	// 描述信息在 resource_host 中缺失时，用 resource_spec 的通用字段兜底
-	if rec == nil && res != nil && res.Spec != nil {
-		h.Describe.Cpu = int64(res.Spec.Cpu)
-		h.Describe.Memory = int64(res.Spec.Memory)
-		h.Describe.GpuAmount = res.Spec.Gpu
+	if rec == nil && out.Resource.Spec != nil {
+		out.Describe.Cpu = int64(out.Resource.Spec.Cpu)
+		out.Describe.Memory = int64(out.Resource.Spec.Memory)
+		out.Describe.GpuAmount = out.Resource.Spec.Gpu
 	}
-	return h
+	return out
 }

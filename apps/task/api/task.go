@@ -26,7 +26,11 @@ func (h *handler) CreateTask(r *restful.Request, w *restful.Response) {
 }
 
 func (h *handler) QueryTask(r *restful.Request, w *restful.Response) {
-	req := task.NewQueryTaskRequestFromHTTP(r.Request)
+	req, err := task.NewQueryTaskRequestFromHTTP(r.Request)
+	if err != nil {
+		response.Failed(w, exception.NewBadRequest(err.Error()))
+		return
+	}
 	set, err := h.service.QueryTask(r.Request.Context(), req)
 	if err != nil {
 		response.Failed(w, err)

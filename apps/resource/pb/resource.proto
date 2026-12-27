@@ -128,6 +128,15 @@ message Meta {
     // 扩展字段
     // @gotags: json:"extra" gorm:"serializer:json"
     map<string, string> extra = 15;
+    // 更新时间(毫秒时间戳, 每次保存更新)
+    // @gotags: json:"update_at"
+    int64 update_at = 16;
+    // 创建人(首次插入时写入, 之后保持不变)
+    // @gotags: json:"create_by"
+    string create_by = 17;
+    // 更新人(每次保存更新)
+    // @gotags: json:"update_by"
+    string update_by = 18;
 }
 
 message ContentHash {

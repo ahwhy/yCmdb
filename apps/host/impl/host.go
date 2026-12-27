@@ -20,26 +20,28 @@ func normalizeHost(h *host.Host) error {
 	if h == nil {
 		return fmt.Errorf("host is nil")
 	}
-	if h.Base == nil {
-		h.Base = &resource.Base{}
+	if h.Resource == nil {
+		h.Resource = resource.NewDefaultResource(resource.TYPE_HOST)
 	}
-	if h.Information == nil {
-		h.Information = &resource.Information{}
+	if h.Resource.Meta == nil {
+		h.Resource.Meta = &resource.Meta{}
+	}
+	if h.Resource.Spec == nil {
+		h.Resource.Spec = &resource.Spec{}
+	}
+	if h.Resource.Cost == nil {
+		h.Resource.Cost = &resource.Cost{}
+	}
+	if h.Resource.Status == nil {
+		h.Resource.Status = &resource.Status{}
 	}
 	if h.Describe == nil {
 		h.Describe = &host.Describe{}
 	}
-	if h.Base.InstanceId == "" {
-		h.Base.InstanceId = h.Base.Id
+	if h.Resource.Meta.Id == "" {
+		h.Resource.Meta.Id = xid.New().String()
 	}
-	if h.Base.Id == "" {
-		h.Base.Id = h.Base.InstanceId
-	}
-	if h.Base.Id == "" {
-		h.Base.Id = xid.New().String()
-		h.Base.InstanceId = h.Base.Id
-	}
-	h.Base.ResourceType = resource.Type_HOST
+	h.Resource.Spec.ResourceType = resource.TYPE_HOST
 	return nil
 }
 
@@ -51,6 +53,12 @@ func saveHostTx(tx *gorm.DB, h *host.Host) error {
 	rec := hostToDescribeRecord(res.Meta.Id, h.Describe)
 	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(rec).Error; err != nil {
 		return fmt.Errorf("save host describe error, %s", err)
+	}
+	// 把存储层写入的审计字段同步回领域对象
+	if h.Resource != nil && h.Resource.Meta != nil {
+		h.Resource.Meta.CreateBy = res.Meta.CreateBy
+		h.Resource.Meta.UpdateAt = res.Meta.UpdateAt
+		h.Resource.Meta.UpdateBy = res.Meta.UpdateBy
 	}
 	return nil
 }
@@ -86,7 +94,7 @@ func (s *service) SaveHost(ctx context.Context, h *host.Host) (*host.Host, error
 	if err := normalizeHost(h); err != nil {
 		return nil, exception.NewBadRequest("validate host error, %s", err)
 	}
-	h.Base.SyncAt = ftime.Now().Timestamp()
+	h.Resource.Meta.SyncAt = ftime.Now().Timestamp()
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return saveHostTx(tx, h)
@@ -168,30 +176,17 @@ func (s *service) UpdateHost(ctx context.Context, req *host.UpdateHostRequest) (
 
 	switch req.UpdateMode {
 	case host.UpdateMode_PATCH:
-		// 未传入的部分保持原值，避免 json.Unmarshal(null) 造成字段丢失
-		if req.UpdateHostData.Information == nil {
-			req.UpdateHostData.Information = ins.Information
-		}
-		if req.UpdateHostData.Describe == nil {
-			req.UpdateHostData.Describe = ins.Describe
-		}
 		if err := ins.Patch(req.UpdateHostData); err != nil {
 			return nil, exception.NewInternalServerError("patch host error, %s", err)
 		}
 	default:
-		if req.UpdateHostData.Information == nil {
-			req.UpdateHostData.Information = &resource.Information{}
-		}
-		if req.UpdateHostData.Describe == nil {
-			req.UpdateHostData.Describe = &host.Describe{}
-		}
 		ins.Put(req.UpdateHostData)
 	}
 
 	if err := normalizeHost(ins); err != nil {
 		return nil, exception.NewBadRequest("validate host error, %s", err)
 	}
-	ins.Base.SyncAt = ftime.Now().Timestamp()
+	ins.Resource.Meta.SyncAt = ftime.Now().Timestamp()
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return saveHostTx(tx, ins)
@@ -208,16 +203,19 @@ func (s *service) SaveOrUpdateHost(ctx context.Context, ins *host.Host) (*host.H
 		return nil, exception.NewBadRequest("validate host error, %s", err)
 	}
 
-	exist, err := s.DescribeHost(ctx, host.NewDescribeHostRequestInstanceID(ins.Base.InstanceId))
-	if err != nil && !exception.IsNotFoundError(err) {
-		return nil, err
-	}
-	if exist != nil {
-		// 保持原有资源 Id 一致性
-		ins.Base.Id = exist.Base.Id
-		ins.Base.InstanceId = exist.Base.InstanceId
-		if ins.Base.Vendor == resource.Vendor_NULL {
-			ins.Base.Vendor = exist.Base.Vendor
+	id := ins.Resource.Meta.Id
+	if id != "" {
+		exist, err := s.DescribeHost(ctx, host.NewDescribeHostRequestInstanceID(id))
+		if err != nil && !exception.IsNotFoundError(err) {
+			return nil, err
+		}
+		if exist != nil {
+			// 保持原有资源 Id 一致
+			ins.Resource.Meta.Id = exist.Resource.Meta.Id
+			// 同步任务未携带创建人时沿用已有创建人
+			if ins.Resource.Meta.CreateBy == "" {
+				ins.Resource.Meta.CreateBy = exist.Resource.Meta.CreateBy
+			}
 		}
 	}
 	return s.SaveHost(ctx, ins)

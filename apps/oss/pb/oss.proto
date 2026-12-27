@@ -1,9 +1,9 @@
 syntax = "proto3";
 
 package ahwhy.yCmdb.oss;
-option go_package="github.com/ahwhy/yCmdb/app/oss";
+option go_package="github.com/ahwhy/yCmdb/apps/oss";
 
-import "app/resource/pb/resource.proto";
+import "apps/resource/pb/resource.proto";
 import "github.com/infraboard/mcube/pb/page/page.proto";
 
 service Service {
@@ -14,10 +14,8 @@ service Service {
 message OSS {
     // 资源元数据
     // @gotags: json:"base"
-    ahwhy.yCmdb.resource.Base base = 1;
-    // 资源基础信息
-    // @gotags: json:"information"
-    ahwhy.yCmdb.resource.Information information = 2;
+    ahwhy.yCmdb.resource.Resource resource = 1;
+    reserved 2;
     // Oss详细信息
     // @gotags: json:"describe"
     Describe describe = 3;

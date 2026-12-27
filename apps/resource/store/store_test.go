@@ -79,9 +79,15 @@ func TestRecordsRoundTrip(t *testing.T) {
 		t.Fatalf("tags count = %d", len(tags))
 	}
 
+	meta.UpdateAt = 456
+	meta.CreateBy = "alice"
+	meta.UpdateBy = "bob"
 	got := FromRecords(meta, spec, cost, status, tags)
 	if got.Meta.Id != "i-123" || got.Meta.SharedPolicy != nil {
 		t.Fatalf("meta not restored: %+v", got.Meta)
+	}
+	if got.Meta.UpdateAt != 456 || got.Meta.CreateBy != "alice" || got.Meta.UpdateBy != "bob" {
+		t.Fatalf("audit fields not restored: %+v", got.Meta)
 	}
 	if got.Meta.Extra["foo"] != "bar" {
 		t.Fatalf("meta extra not restored: %+v", got.Meta.Extra)

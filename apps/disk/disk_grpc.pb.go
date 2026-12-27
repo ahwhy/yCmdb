@@ -133,5 +133,5 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "app/disk/pb/disk.proto",
+	Metadata: "apps/disk/pb/disk.proto",
 }

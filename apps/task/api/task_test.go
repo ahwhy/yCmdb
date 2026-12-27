@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ahwhy/yCmdb/apps/resource"
 	"github.com/ahwhy/yCmdb/apps/task"
 
 	"github.com/emicklei/go-restful/v3"
@@ -74,7 +75,7 @@ func TestCreateTask(t *testing.T) {
 	svc := &fakeTaskService{}
 	c := newTaskContainer(svc)
 
-	body := `{"secret_id":"sec-1","region":"ap-guangzhou","resource_type":1,"timeout":30}`
+	body := `{"secret_id":"sec-1","region":"ap-guangzhou","resource_type":"HOST","timeout":30}`
 	rec := doTaskRequest(t, c, http.MethodPost, "/yCmdb/api/v1/task/tasks", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
@@ -101,12 +102,21 @@ func TestQueryTask(t *testing.T) {
 	svc := &fakeTaskService{}
 	c := newTaskContainer(svc)
 
-	rec := doTaskRequest(t, c, http.MethodGet, "/yCmdb/api/v1/task/tasks?page_size=10&page_number=2&keywords=abc", "")
+	rec := doTaskRequest(t, c, http.MethodGet, "/yCmdb/api/v1/task/tasks?page_size=10&page_number=2&keywords=abc&resource_type=HOST", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	if svc.queryReq == nil || svc.queryReq.PageSize != 10 || svc.queryReq.PageNumber != 2 || svc.queryReq.Keywords != "abc" {
 		t.Fatalf("unexpected query request: %+v", svc.queryReq)
+	}
+	if svc.queryReq.ResourceType == nil || *svc.queryReq.ResourceType != resource.TYPE_HOST {
+		t.Fatalf("resource_type = %v, want HOST", svc.queryReq.ResourceType)
+	}
+
+	// 非法 resource_type -> 400
+	rec = doTaskRequest(t, c, http.MethodGet, "/yCmdb/api/v1/task/tasks?resource_type=NOT_EXIST", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid resource_type status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }
 

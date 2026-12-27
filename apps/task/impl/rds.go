@@ -29,7 +29,7 @@ func (s *service) syncRds(ctx context.Context, secret *secret.Secret, t *task.Ta
 	}()
 
 	switch secret.Vendor {
-	case resource.Vendor_ALIYUN:
+	case resource.VENDOR_ALIYUN:
 		s.log.Debugf("sync aliyun rds ...")
 		client := aliConn.NewAliCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		bc, err := client.RdsClient()
@@ -42,7 +42,7 @@ func (s *service) syncRds(ctx context.Context, secret *secret.Secret, t *task.Ta
 		req := rdsOp.NewPageQueryRequest()
 		req.Rate = int(secret.RequestRate)
 		pager = operater.PageQuery(req)
-	case resource.Vendor_TENCENT:
+	case resource.VENDOR_TENCENT:
 		s.log.Debugf("sync txyun rds ...")
 		client := txConn.NewTencentCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		cdbClient, err := client.CDBClient()
@@ -52,7 +52,7 @@ func (s *service) syncRds(ctx context.Context, secret *secret.Secret, t *task.Ta
 		}
 		operater := cdbOp.NewCDBOperater(cdbClient)
 		pager = operater.PageQuery()
-	case resource.Vendor_HUAWEI:
+	case resource.VENDOR_HUAWEI:
 		s.log.Debugf("sync hwyun rds ...")
 		client := hwConn.NewHuaweiCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		ec, err := client.RdsClient()
@@ -88,7 +88,7 @@ func (s *service) syncRds(ctx context.Context, secret *secret.Secret, t *task.Ta
 			// 调用rds服务保持数据
 			for i := range p.Data.Items {
 				target := p.Data.Items[i]
-				target.Base.SecretId = secret.Id
+				setRdsCredentialId(target, secret.Id)
 				s.SaveOrUpdateRds(ctx, target, t)
 			}
 		}
@@ -102,14 +102,42 @@ func (s *service) SaveOrUpdateRds(ctx context.Context, ins *rds.RDS, t *task.Tas
 	var detail *task.Record
 	if err != nil {
 		s.log.Warnf("save rds error, %s", err)
-		detail = task.NewSyncFailedRecord(t.Id, ins.Base.InstanceId, ins.Information.Name, err.Error())
+		detail = task.NewSyncFailedRecord(t.Id, rdsId(ins), rdsName(ins), err.Error())
 	} else {
-		s.log.Debugf("save host %s to db", b.ShortDesc())
-		detail = task.NewSyncSucceedRecord(t.Id, ins.Base.InstanceId, ins.Information.Name)
+		s.log.Debugf("save rds %s to db", b.ShortDesc())
+		detail = task.NewSyncSucceedRecord(t.Id, rdsId(ins), rdsName(ins))
 	}
 
 	t.AddDetail(detail)
 	if err := s.insertTaskDetail(ctx, detail); err != nil {
 		s.log.Errorf("update detail error, %s", err)
 	}
+}
+
+// setRdsCredentialId 写入同步凭证 ID
+func setRdsCredentialId(r *rds.RDS, secretId string) {
+	if r == nil {
+		return
+	}
+	if r.Resource == nil {
+		r.Resource = resource.NewDefaultResource(resource.TYPE_RDS)
+	}
+	if r.Resource.Meta == nil {
+		r.Resource.Meta = &resource.Meta{}
+	}
+	r.Resource.Meta.CredentialId = secretId
+}
+
+func rdsId(r *rds.RDS) string {
+	if r == nil || r.Resource == nil || r.Resource.Meta == nil {
+		return ""
+	}
+	return r.Resource.Meta.Id
+}
+
+func rdsName(r *rds.RDS) string {
+	if r == nil || r.Resource == nil || r.Resource.Spec == nil {
+		return ""
+	}
+	return r.Resource.Spec.Name
 }

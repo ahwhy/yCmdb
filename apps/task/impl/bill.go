@@ -30,7 +30,7 @@ func (s *service) syncBill(ctx context.Context, secret *secret.Secret, t *task.T
 	}()
 
 	switch secret.Vendor {
-	case resource.Vendor_ALIYUN:
+	case resource.VENDOR_ALIYUN:
 		s.log.Debugf("sync aliyun bill ...")
 		client := aliConn.NewAliCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		bc, err := client.BssClient()
@@ -43,7 +43,7 @@ func (s *service) syncBill(ctx context.Context, secret *secret.Secret, t *task.T
 		req := bssOp.NewPageQueryRequest()
 		req.Rate = int(secret.RequestRate)
 		pager = operater.PageQuery(req)
-	case resource.Vendor_TENCENT:
+	case resource.VENDOR_TENCENT:
 		s.log.Debugf("sync txyun bill ...")
 		client := txConn.NewTencentCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		billingClient, err := client.BillingClient()
@@ -55,7 +55,7 @@ func (s *service) syncBill(ctx context.Context, secret *secret.Secret, t *task.T
 		req := billOp.NewPageQueryRequest()
 		req.Rate = int(secret.RequestRate)
 		pager = operater.PageQuery(req)
-	case resource.Vendor_HUAWEI:
+	case resource.VENDOR_HUAWEI:
 		s.log.Debugf("sync hwyun bill ...")
 		client := hwConn.NewHuaweiCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		bc, err := client.BssClient()

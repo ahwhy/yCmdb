@@ -16,7 +16,7 @@ func TestNewQueryBillRequestFromHTTP(t *testing.T) {
 	if req.Page.GetPageSize() != 20 || req.Page.GetPageNumber() != 1 {
 		t.Fatalf("default page = %+v", req.Page)
 	}
-	if req.Vendor != 0 || req.Month != "" || len(req.Tags) != 0 {
+	if req.Vendor != nil || req.Month != "" || len(req.Tags) != 0 {
 		t.Fatalf("unexpected default request: %+v", req)
 	}
 
@@ -31,7 +31,7 @@ func TestNewQueryBillRequestFromHTTP(t *testing.T) {
 	if req.Page.GetPageSize() != 15 || req.Page.GetPageNumber() != 3 || req.Page.GetOffset() != 7 {
 		t.Fatalf("page = %+v", req.Page)
 	}
-	if req.Vendor != resource.VENDOR_HUAWEI {
+	if req.Vendor == nil || *req.Vendor != resource.VENDOR_HUAWEI {
 		t.Fatalf("vendor = %v", req.Vendor)
 	}
 	if req.Domain != "d1" || req.Namespace != "ns1" || req.Env != "prod" || req.Month != "2026-12" ||
@@ -41,6 +41,15 @@ func TestNewQueryBillRequestFromHTTP(t *testing.T) {
 	if len(req.Tags) != 2 || req.Tags[0].Key != "env" || req.Tags[0].Value != "prod" ||
 		req.Tags[1].Key != "team" || req.Tags[1].Value != "infra" {
 		t.Fatalf("tags = %+v", req.Tags)
+	}
+
+	// 显式传 vendor=ALIYUN(枚举 0) 时应能区分于未指定
+	req, err = NewQueryBillRequestFromHTTP(httptest.NewRequest("GET", "/bills?vendor=ALIYUN", nil))
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if req.Vendor == nil || *req.Vendor != resource.VENDOR_ALIYUN {
+		t.Fatalf("aliyun vendor = %v, want non-nil ALIYUN(0)", req.Vendor)
 	}
 
 	// 重复 tag 参数也支持

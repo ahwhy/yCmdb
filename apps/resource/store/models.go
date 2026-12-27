@@ -175,6 +175,9 @@ func ToRecords(res *resource.Resource) (*ResourceMeta, *ResourceSpec, *ResourceC
 		DeteteAt:     res.Meta.DeteteAt,
 		DeteteBy:     res.Meta.DeteteBy,
 		SyncBy:       res.Meta.SyncBy,
+		CreateBy:     res.Meta.CreateBy,
+		UpdateAt:     res.Meta.UpdateAt,
+		UpdateBy:     res.Meta.UpdateBy,
 		Extra:        extra,
 	}
 
@@ -274,6 +277,9 @@ func FromRecords(meta *ResourceMeta, spec *ResourceSpec, cost *ResourceCost, sta
 		DeteteAt:     meta.DeteteAt,
 		DeteteBy:     meta.DeteteBy,
 		SyncBy:       meta.SyncBy,
+		UpdateAt:     meta.UpdateAt,
+		CreateBy:     meta.CreateBy,
+		UpdateBy:     meta.UpdateBy,
 	}
 	_ = unmarshalString(meta.SharedPolicy, &res.Meta.SharedPolicy)
 	_ = unmarshalString(meta.Extra, &res.Meta.Extra)

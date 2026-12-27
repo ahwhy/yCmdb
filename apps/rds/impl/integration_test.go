@@ -49,16 +49,18 @@ func TestITRDSLifecycle(t *testing.T) {
 	defer cleanupRDSIT(t, db, id)
 
 	r := rds.NewDefaultRDS()
-	r.Base.Id = id
-	r.Base.InstanceId = id
-	r.Base.Vendor = resource.Vendor_TENCENT
-	r.Base.Region = "ap-shanghai"
-	r.Base.Zone = "ap-shanghai-2"
-	r.Base.CreateAt = 200
-	r.Information.Name = "it-rds-1"
-	r.Information.Status = "RUNNING"
-	r.Information.PrivateIp = []string{"10.0.1.10"}
-	r.Information.Tags = map[string]string{"team": "data"}
+	res := r.Resource
+	res.Meta.Id = id
+	res.Meta.CreateAt = 200
+	res.Spec.Vendor = resource.VENDOR_TENCENT
+	res.Spec.Region = "ap-shanghai"
+	res.Spec.Zone = "ap-shanghai-2"
+	res.Spec.Name = "it-rds-1"
+	res.Spec.Tags = resource.TagsFromMap(map[string]string{"team": "data"})
+	res.Cost.PayMode = resource.PAY_MODE_POST_PAY
+	res.Cost.PayModeDetail = "PostPaid"
+	res.Status.Phase = "RUNNING"
+	res.Status.PrivateAddress = []string{"10.0.1.10"}
 	r.Describe.EngineType = "MYSQL"
 	r.Describe.EngineVersion = "8.0"
 	r.Describe.InstanceClass = "cdb.n1.large"
@@ -81,8 +83,14 @@ func TestITRDSLifecycle(t *testing.T) {
 		t.Fatalf("query rds expect 1, got total=%d items=%d", set.Total, len(set.Items))
 	}
 	got := set.Items[0]
-	if got.Base.Id != id || got.Information.Name != "it-rds-1" {
-		t.Fatalf("rds base fields not persisted: %+v", got.Information)
+	if got.Resource.Meta.Id != id || got.Resource.Spec.Name != "it-rds-1" {
+		t.Fatalf("rds base fields not persisted: %+v", got.Resource)
+	}
+	if len(got.Resource.Spec.Tags) != 1 || got.Resource.Spec.Tags[0].Value != "data" {
+		t.Fatalf("rds tags not persisted: %+v", got.Resource.Spec.Tags)
+	}
+	if got.Resource.Meta.CreateBy == "" || got.Resource.Meta.UpdateAt == 0 {
+		t.Fatalf("rds audit fields not persisted: %+v", got.Resource.Meta)
 	}
 	if got.Describe.EngineType != "MYSQL" || got.Describe.Cpu != 4 || got.Describe.StorageCapacity != 500 || got.Describe.Port != 3306 {
 		t.Fatalf("rds describe not persisted: %+v", got.Describe)

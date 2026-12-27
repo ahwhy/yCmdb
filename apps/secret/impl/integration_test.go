@@ -51,7 +51,7 @@ func TestITSecretLifecycle(t *testing.T) {
 
 	req := &secret.CreateSecretRequest{
 		Description:     "it-secret",
-		Vendor:          resource.Vendor_ALIYUN,
+		Vendor:          resource.VENDOR_ALIYUN,
 		AllowRegions:    []string{"cn-hangzhou", "cn-beijing"},
 		CrendentialType: secret.CrendentialType_API_KEY,
 		ApiKey:          apiKey,
@@ -80,7 +80,7 @@ func TestITSecretLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("describe secret error: %s", err)
 	}
-	if got.Vendor != resource.Vendor_ALIYUN {
+	if got.Vendor != resource.VENDOR_ALIYUN {
 		t.Fatalf("vendor not restored: %v", got.Vendor)
 	}
 	if !got.IsAllowRegion("cn-beijing") || got.IsAllowRegion("cn-shanghai") {

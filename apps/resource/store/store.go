@@ -35,9 +35,16 @@ func SaveResource(tx *gorm.DB, res *resource.Resource) error {
 	if meta.CreateAt == 0 {
 		meta.CreateAt = res.Meta.CreateAt
 	}
+	// 创建人仅首次插入时写入(冲突更新不覆盖 create_by); 更新人/更新时间每次保存更新
 	meta.CreateBy = actor
 	meta.UpdateBy = actor
 	meta.UpdateAt = now
+	// 同步回领域对象, 便于接口响应直接返回本次审计信息
+	res.Meta.UpdateAt = now
+	res.Meta.UpdateBy = actor
+	if res.Meta.CreateBy == "" {
+		res.Meta.CreateBy = actor
+	}
 
 	// resource_meta 的 create_at/create_by 不参与冲突更新, 保留首次创建信息;
 	// detete_at/detete_by 参与更新, 重新保存可恢复被软删除的资源。

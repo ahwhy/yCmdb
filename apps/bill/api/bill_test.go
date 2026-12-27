@@ -82,7 +82,7 @@ func TestQueryBill(t *testing.T) {
 	if req == nil {
 		t.Fatal("service not called")
 	}
-	if req.Month != "2026-12" || req.Vendor != resource.VENDOR_TENCENT || req.Domain != "default" ||
+	if req.Month != "2026-12" || req.Vendor == nil || *req.Vendor != resource.VENDOR_TENCENT || req.Domain != "default" ||
 		req.Env != "prod" || req.AccountId != "1001" || req.RegionCode != "ap-guangzhou" ||
 		req.ProductCode != "cvm" || req.InstanceId != "ins-1" {
 		t.Fatalf("unexpected query request: %+v", req)

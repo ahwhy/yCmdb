@@ -1,23 +1,31 @@
 syntax = "proto3";
 
 package ahwhy.yCmdb.host;
-option go_package="github.com/ahwhy/yCmdb/app/host";
+option go_package="github.com/ahwhy/yCmdb/apps/host";
 
 import "github.com/infraboard/mcube/pb/page/page.proto";
-import "github.com/infraboard/mcube/pb/request/request.proto";
 import "apps/host/pb/host.proto";
 
 service Service {
-    // 同步云商的主机资源
-    rpc SyncHost(Host) returns(Host);
+    // 同步保存主机资源
+    rpc SaveHost(Host) returns(Host);
+    // 同步云商的主机资源(存在则更新, 不存在则创建)
+    rpc SaveOrUpdateHost(Host) returns(Host);
     // 查询本地同步后的主机资源列表
     rpc QueryHost(QueryHostRequest) returns(HostSet);
     // 查询主机详情信息
     rpc DescribeHost(DescribeHostRequest) returns(Host);
-    // 更新主机信息, 同步更新云商资源信息
+    // 更新主机信息
     rpc UpdateHost(UpdateHostRequest) returns(Host);
-    // 释放主机, 按计划释放后, 信息会保留一段时间
-    rpc ReleaseHost(ReleaseHostRequest) returns(Host);
+    // 删除主机(软删除)
+    rpc DeleteHost(DeleteHostRequest) returns(Host);
+}
+
+enum UpdateMode {
+    // 全量替换可编辑字段
+    PUT = 0;
+    // 局部更新
+    PATCH = 1;
 }
 
 message QueryHostRequest {
@@ -41,12 +49,13 @@ message UpdateHostRequest {
     string id = 1;
     // 更新模式
     // @gotags: json:"update_mode"
-    infraboard.mcube.request.UpdateMode update_mode = 2;
+    UpdateMode update_mode = 2;
     // @gotags: json:"data" validate:"required"
     UpdateHostData update_host_data = 3;
 }
 
-message ReleaseHostRequest {
+
+message DeleteHostRequest {
     // 主机Id
     // @gotags: json:"id" validate:"required"
     string id = 1;

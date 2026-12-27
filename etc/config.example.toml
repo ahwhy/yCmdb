@@ -34,11 +34,25 @@ dir = "logs"
 format = "text"
 to = "stdout"
 
-# 资源查询缓存(进程内缓存, 写入时失效; 多实例部署存在 TTL 内的短暂不一致, 建议保持较短 TTL)
+# 资源查询缓存: cache_backend 可选 memory(进程内, 单实例默认) 或 redis(多实例共享)
+# memory 后端写入时本实例立即失效; 多实例间最多存在 cache_ttl_second 的短暂不一致
 [resource]
 cache_enabled = true
+cache_backend = "memory"
 cache_ttl_second = 10
+# 进程内缓存最大条目数, 超出后清空重建(仅 memory 后端生效)
 cache_max_entries = 512
+
+# cache_backend = "redis" 时使用; Redis 不可达会打印告警并降级为关闭资源缓存(服务仍可启动)
+[resource.redis]
+addr = "127.0.0.1:6379"
+password = ""
+db = 0
+prefix = "ycmdb:resource:"
+dial_timeout_second = 2
+read_timeout_second = 1
+write_timeout_second = 1
+pool_size = 16
 
 # 同步任务并发控制(超额排队超时返回 HTTP 429)
 [task]

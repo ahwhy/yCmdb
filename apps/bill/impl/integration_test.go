@@ -103,7 +103,7 @@ func TestITBillLifecycle(t *testing.T) {
 	}
 
 	// 确认前聚合表为空
-	set, err := svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: resource.VENDOR_TENCENT, Page: &page.PageRequest{PageSize: 10, PageNumber: 1}})
+	set, err := svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: vendorPtr(resource.VENDOR_TENCENT), Page: &page.PageRequest{PageSize: 10, PageNumber: 1}})
 	if err != nil {
 		t.Fatalf("query bill before confirm error: %s", err)
 	}
@@ -124,7 +124,7 @@ func TestITBillLifecycle(t *testing.T) {
 	}
 
 	// 查询并验证聚合与归属字段
-	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: resource.VENDOR_TENCENT, Page: &page.PageRequest{PageSize: 1, PageNumber: 1}})
+	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: vendorPtr(resource.VENDOR_TENCENT), Page: &page.PageRequest{PageSize: 1, PageNumber: 1}})
 	if err != nil {
 		t.Fatalf("query bill error: %s", err)
 	}
@@ -138,7 +138,7 @@ func TestITBillLifecycle(t *testing.T) {
 	// 带条件筛选: 资源 1
 	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{
 		Month:       "2026-12",
-		Vendor:      resource.VENDOR_TENCENT,
+		Vendor:      vendorPtr(resource.VENDOR_TENCENT),
 		Domain:      "it-domain",
 		Namespace:   "it-ns",
 		Env:         "prod",
@@ -174,7 +174,7 @@ func TestITBillLifecycle(t *testing.T) {
 	if confirmed.Total != 1 || confirmed.Items[0].InstanceId != res2 || confirmed.Items[0].Cost.RealCost != 8 {
 		t.Fatalf("confirm task2 result wrong: total=%d", confirmed.Total)
 	}
-	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: resource.VENDOR_TENCENT, Page: &page.PageRequest{PageSize: 10, PageNumber: 1}})
+	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: vendorPtr(resource.VENDOR_TENCENT), Page: &page.PageRequest{PageSize: 10, PageNumber: 1}})
 	if err != nil {
 		t.Fatalf("query bill after reconfirm error: %s", err)
 	}
@@ -190,7 +190,7 @@ func TestITBillLifecycle(t *testing.T) {
 	if delSet.Total != 1 {
 		t.Fatalf("delete bill expect 1 raw row removed, got %d", delSet.Total)
 	}
-	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: resource.VENDOR_TENCENT, Page: &page.PageRequest{PageSize: 10, PageNumber: 1}})
+	set, err = svc.QueryBill(ctx, &bill.QueryBillRequest{Month: "2026-12", Vendor: vendorPtr(resource.VENDOR_TENCENT), Page: &page.PageRequest{PageSize: 10, PageNumber: 1}})
 	if err != nil {
 		t.Fatalf("query bill after delete error: %s", err)
 	}
@@ -198,3 +198,5 @@ func TestITBillLifecycle(t *testing.T) {
 		t.Fatalf("expect 0 after delete, got %d", set.Total)
 	}
 }
+
+func vendorPtr(v resource.VENDOR) *resource.VENDOR { return &v }

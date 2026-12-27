@@ -52,13 +52,10 @@ var serviceCmd = &cobra.Command{
 			return err
 		}
 
-		// 初始化资源查询缓存
-		rc := conf.C().Resource
-		resourceStore.SetQueryCache(
-			rc.CacheEnabled,
-			time.Duration(rc.CacheTTLSecond)*time.Second,
-			rc.CacheMaxEntries,
-		)
+		// 初始化资源查询缓存(memory 或 redis 共享缓存)
+		if err := initResourceCache(); err != nil {
+			return err
+		}
 
 		// 初始化全局app
 		if err := apps.InitAllApp(); err != nil {
@@ -168,6 +165,47 @@ func loadCache() error {
 	return nil
 }
 
+// initResourceCache 根据 [resource] 配置初始化查询缓存。
+// cache_backend = "redis" 时若 Redis 不可达, 打印告警并降级为关闭缓存(服务仍可启动)。
+func initResourceCache() error {
+	rc := conf.C().Resource
+	ttl := time.Duration(rc.CacheTTLSecond) * time.Second
+	log := zap.L().Named("INIT")
+
+	switch strings.ToLower(strings.TrimSpace(rc.CacheBackend)) {
+	case "", "memory":
+		resourceStore.SetQueryCache(rc.CacheEnabled, ttl, rc.CacheMaxEntries)
+		if rc.CacheEnabled {
+			log.Infof("resource query cache enabled, backend=memory, ttl=%s, max_entries=%d", ttl, rc.CacheMaxEntries)
+		}
+		return nil
+	case "redis":
+		ro := rc.Redis
+		if ro == nil {
+			ro = &conf.ResourceRedis{}
+		}
+		opts := resourceStore.RedisOptions{
+			Addr:         ro.Addr,
+			Password:     ro.Password,
+			DB:           ro.DB,
+			Prefix:       ro.Prefix,
+			DialTimeout:  time.Duration(ro.DialTimeoutSecond) * time.Second,
+			ReadTimeout:  time.Duration(ro.ReadTimeoutSecond) * time.Second,
+			WriteTimeout: time.Duration(ro.WriteTimeoutSecond) * time.Second,
+			PoolSize:     ro.PoolSize,
+		}
+		if err := resourceStore.SetSharedQueryCache(rc.CacheEnabled, opts, ttl); err != nil {
+			log.Warnf("init redis resource cache failed, resource cache disabled: %s", err)
+			resourceStore.SetQueryCache(false, ttl, rc.CacheMaxEntries)
+			return nil
+		}
+		log.Infof("resource query cache enabled, backend=redis, addr=%s, prefix=%s, ttl=%s", ro.Addr, ro.Prefix, ttl)
+		return nil
+	default:
+		return fmt.Errorf("unknown resource cache_backend: %s (supported: memory, redis)", rc.CacheBackend)
+	}
+}
+
 func newService(cnf *conf.Config) (*service, error) {
 	http := protocol.NewHTTPService()
 	grpc := protocol.NewGRPCService()
@@ -231,6 +269,7 @@ func (s *service) shutdown() {
 		}
 	}()
 	wg.Wait()
+	resourceStore.CloseQueryCache()
 	s.log.Infof("service stop complete")
 }
 

@@ -38,19 +38,24 @@ func (o *EcsOperater) transferSet(list *[]model.ServerDetail) *host.HostSet {
 
 func (o *EcsOperater) transferOne(ins model.ServerDetail) *host.Host {
 	h := host.NewDefaultHost()
-	h.Base.Vendor = resource.Vendor_HUAWEI
-	h.Base.Zone = ins.OSEXTAZavailabilityZone
-	h.Base.CreateAt = o.parseTime(ins.Created)
-	h.Base.InstanceId = ins.Id
+	res := h.Resource
+	res.Meta.Id = ins.Id
+	res.Meta.CreateAt = o.parseTime(ins.Created)
 
-	h.Information.Category = ins.Flavor.Name
-	h.Information.ExpireAt = o.parseTime(ins.AutoTerminateTime)
-	h.Information.Name = ins.Name
-	h.Information.Description = utils.PtrStrV(ins.Description)
-	h.Information.Status = ins.Status
-	h.Information.Tags = o.transferTags(ins.Tags)
-	h.Information.PrivateIp, h.Information.PublicIp = o.parseIp(ins.Addresses)
-	h.Information.PayType = ins.Metadata["charging_mode"]
+	res.Spec.Vendor = resource.VENDOR_HUAWEI
+	res.Spec.Zone = ins.OSEXTAZavailabilityZone
+	res.Spec.Name = ins.Name
+	res.Spec.Description = utils.PtrStrV(ins.Description)
+	res.Spec.Category = ins.Flavor.Name
+	res.Spec.ExpireAt = o.parseTime(ins.AutoTerminateTime)
+	res.Spec.Tags = resource.TagsFromMap(o.transferTags(ins.Tags))
+
+	chargingMode := ins.Metadata["charging_mode"]
+	res.Cost.PayMode = resource.PayModeFromString(chargingMode)
+	res.Cost.PayModeDetail = chargingMode
+
+	res.Status.Phase = ins.Status
+	res.Status.PrivateAddress, res.Status.PublicAddress = o.parseIp(ins.Addresses)
 
 	h.Describe.SerialNumber = ins.Id
 	h.Describe.Cpu, _ = strconv.ParseInt(ins.Flavor.Vcpus, 10, 64)
@@ -63,7 +68,6 @@ func (o *EcsOperater) transferOne(ins model.ServerDetail) *host.Host {
 	return h
 }
 
-// transferTags 华为云 ECS 标签格式为 "key=value" 的字符串列表
 func (o *EcsOperater) transferTags(tags *[]string) map[string]string {
 	out := map[string]string{}
 	if tags == nil {

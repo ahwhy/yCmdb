@@ -6,6 +6,8 @@ import (
 
 	"github.com/ahwhy/yCmdb/apps/rds"
 	"github.com/ahwhy/yCmdb/apps/resource"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // RDSDescribe 对应 resource_rds 表
@@ -121,43 +123,58 @@ func describeRecordToRDSDescribe(rec *RDSDescribe) *rds.Describe {
 	return d
 }
 
-// rdsToResource 旧版 RDS 模型转换为新版 Resource 模型
+// rdsToResource 把 RDS 领域对象转换为统一 Resource 模型并写入存储
 func rdsToResource(r *rds.RDS) *resource.Resource {
-	if r.Base == nil {
-		r.Base = &resource.Base{}
+	if r == nil {
+		r = rds.NewDefaultRDS()
 	}
-	if r.Information == nil {
-		r.Information = &resource.Information{}
+	if r.Resource == nil {
+		r.Resource = resource.NewDefaultResource(resource.TYPE_RDS)
 	}
-	if r.Describe == nil {
-		r.Describe = &rds.Describe{}
+	res := proto.Clone(r.Resource).(*resource.Resource)
+	if res.Meta == nil {
+		res.Meta = &resource.Meta{}
 	}
-
-	res := resource.LegacyToResource(r.Base, r.Information)
+	if res.Spec == nil {
+		res.Spec = &resource.Spec{}
+	}
+	if res.Cost == nil {
+		res.Cost = &resource.Cost{}
+	}
+	if res.Status == nil {
+		res.Status = &resource.Status{}
+	}
 	res.Spec.ResourceType = resource.TYPE_RDS
 
 	d := r.Describe
-	res.Spec.Cpu = d.Cpu
-	res.Spec.Memory = int32(d.Memory)
-	res.Spec.Storage = int32(d.StorageCapacity)
-
+	if d == nil {
+		d = &rds.Describe{}
+	}
+	if d.Cpu != 0 {
+		res.Spec.Cpu = d.Cpu
+	}
+	if d.Memory != 0 {
+		res.Spec.Memory = int32(d.Memory)
+	}
+	if d.StorageCapacity != 0 {
+		res.Spec.Storage = int32(d.StorageCapacity)
+	}
 	return res
 }
 
-// resourceToRDS 新版 Resource + resource_rds 记录 转换为旧版 RDS 模型
+// resourceToRDS 把统一 Resource 模型与 resource_rds 记录组装为 RDS 领域对象
 func resourceToRDS(res *resource.Resource, rec *RDSDescribe) *rds.RDS {
-	base, info := resource.ResourceToLegacy(res)
-	base.ResourceType = resource.Type_RDS
-
 	out := &rds.RDS{
-		Base:        base,
-		Information: info,
-		Describe:    describeRecordToRDSDescribe(rec),
+		Resource: res,
+		Describe: describeRecordToRDSDescribe(rec),
 	}
-	if rec == nil && res != nil && res.Spec != nil {
-		out.Describe.Cpu = res.Spec.Cpu
-		out.Describe.Memory = int64(res.Spec.Memory)
-		out.Describe.StorageCapacity = int64(res.Spec.Storage)
+	if out.Resource == nil {
+		out.Resource = resource.NewDefaultResource(resource.TYPE_RDS)
+	}
+	if rec == nil && out.Resource.Spec != nil {
+		out.Describe.Cpu = out.Resource.Spec.Cpu
+		out.Describe.Memory = int64(out.Resource.Spec.Memory)
+		out.Describe.StorageCapacity = int64(out.Resource.Spec.Storage)
 	}
 	return out
 }

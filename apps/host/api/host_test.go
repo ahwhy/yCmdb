@@ -12,6 +12,7 @@ import (
 	"github.com/ahwhy/yCmdb/apps/resource"
 
 	"github.com/emicklei/go-restful/v3"
+	"google.golang.org/protobuf/proto"
 )
 
 type fakeHostService struct {
@@ -25,11 +26,14 @@ type fakeHostService struct {
 }
 
 func (f *fakeHostService) SaveHost(_ context.Context, h *host.Host) (*host.Host, error) {
-	f.saveReq = h
-	if h.Base == nil {
-		h.Base = &resource.Base{}
+	f.saveReq = proto.Clone(h).(*host.Host)
+	if h.Resource == nil {
+		h.Resource = resource.NewDefaultResource(resource.TYPE_HOST)
 	}
-	h.Base.Id = "host-created"
+	if h.Resource.Meta == nil {
+		h.Resource.Meta = &resource.Meta{}
+	}
+	h.Resource.Meta.Id = "host-created"
 	return h, nil
 }
 
@@ -37,23 +41,29 @@ func (f *fakeHostService) QueryHost(_ context.Context, req *host.QueryHostReques
 	f.queryReq = req
 	set := host.NewHostSet()
 	set.Total = 1
-	set.Add(&host.Host{Base: &resource.Base{Id: "host-1"}})
+	set.Add(&host.Host{Resource: &resource.Resource{Meta: &resource.Meta{Id: "host-1"}}})
 	return set, nil
 }
 
 func (f *fakeHostService) DescribeHost(_ context.Context, req *host.DescribeHostRequest) (*host.Host, error) {
 	f.describeReq = req
-	return &host.Host{Base: &resource.Base{Id: req.Value}, Information: &resource.Information{Name: "web-01"}}, nil
+	return &host.Host{Resource: &resource.Resource{
+		Meta: &resource.Meta{Id: req.Value},
+		Spec: &resource.Spec{Name: "web-01"},
+	}}, nil
 }
 
 func (f *fakeHostService) UpdateHost(_ context.Context, req *host.UpdateHostRequest) (*host.Host, error) {
 	f.updateReq = req
-	return &host.Host{Base: &resource.Base{Id: req.Id}, Information: req.UpdateHostData.Information}, nil
+	return &host.Host{Resource: &resource.Resource{
+		Meta: &resource.Meta{Id: req.Id},
+		Spec: req.UpdateHostData.Spec,
+	}}, nil
 }
 
 func (f *fakeHostService) DeleteHost(_ context.Context, req *host.DeleteHostRequest) (*host.Host, error) {
 	f.deleteReq = req
-	return &host.Host{Base: &resource.Base{Id: req.Id}}, nil
+	return &host.Host{Resource: &resource.Resource{Meta: &resource.Meta{Id: req.Id}}}, nil
 }
 
 func newHostContainer(svc host.ServiceServer) *restful.Container {
@@ -118,17 +128,20 @@ func TestDescribeHost(t *testing.T) {
 	if svc.describeReq == nil || svc.describeReq.Value != "host-1" || svc.describeReq.DescribeBy != host.DescribeBy_HOST_ID {
 		t.Fatalf("unexpected describe request: %+v", svc.describeReq)
 	}
-	var out host.Host
+	// resource.Resource 采用扁平 JSON 序列化(meta/spec 字段直接平铺在 resource 对象内)
+	var out struct {
+		Resource map[string]interface{} `json:"resource"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode response: %s", err)
 	}
-	if out.Base.GetId() != "host-1" || out.Information.GetName() != "web-01" {
-		t.Fatalf("unexpected host: id=%s name=%s", out.Base.GetId(), out.Information.GetName())
+	if out.Resource["id"] != "host-1" || out.Resource["name"] != "web-01" {
+		t.Fatalf("unexpected host: %v", out.Resource)
 	}
 }
 
 func TestUpdateHostModes(t *testing.T) {
-	body := `{"information":{"name":"web-01"},"describe":{"key_pair_name":["kp-1"]}}`
+	body := `{"spec":{"name":"web-01"},"describe":{"key_pair_name":["kp-1"]}}`
 
 	for _, tc := range []struct {
 		method string
@@ -154,8 +167,8 @@ func TestUpdateHostModes(t *testing.T) {
 			if svc.updateReq.UpdateMode != tc.mode {
 				t.Errorf("mode = %v, want %v", svc.updateReq.UpdateMode, tc.mode)
 			}
-			if svc.updateReq.UpdateHostData.GetInformation().GetName() != "web-01" {
-				t.Errorf("information.name not decoded: %+v", svc.updateReq.UpdateHostData)
+			if svc.updateReq.UpdateHostData.GetSpec().GetName() != "web-01" {
+				t.Errorf("spec.name not decoded: %+v", svc.updateReq.UpdateHostData)
 			}
 			if got := svc.updateReq.UpdateHostData.GetDescribe().GetKeyPairName(); len(got) != 1 || got[0] != "kp-1" {
 				t.Errorf("describe.key_pair_name = %v", got)
@@ -168,15 +181,17 @@ func TestCreateHostAndBadBody(t *testing.T) {
 	svc := &fakeHostService{}
 	c := newHostContainer(svc)
 
-	rec := doRequest(t, c, http.MethodPost, "/yCmdb/api/v1/host/hosts", `{"base":{"instance_id":"i-123"},"information":{"name":"web-01"}}`)
+	rec := doRequest(t, c, http.MethodPost, "/yCmdb/api/v1/host/hosts", `{"resource":{"meta":{"id":"i-123"},"spec":{"name":"web-01"}},"describe":{}}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if svc.saveReq == nil || svc.saveReq.Base.GetInstanceId() != "i-123" || svc.saveReq.Information.GetName() != "web-01" {
+	if svc.saveReq == nil || svc.saveReq.Resource.GetMeta().GetId() != "i-123" || svc.saveReq.Resource.GetSpec().GetName() != "web-01" {
 		t.Fatalf("unexpected save request: %+v", svc.saveReq)
 	}
-	var created host.Host
-	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.Base.GetId() != "host-created" {
+	var created struct {
+		Resource map[string]interface{} `json:"resource"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.Resource["id"] != "host-created" {
 		t.Fatalf("unexpected body: %s (err=%v)", rec.Body.String(), err)
 	}
 

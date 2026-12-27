@@ -18,11 +18,17 @@ const _ = grpc.SupportPackageIsVersion7
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ServiceClient interface {
+	// 同步保存主机资源
 	SaveHost(ctx context.Context, in *Host, opts ...grpc.CallOption) (*Host, error)
-	QueryHost(ctx context.Context, in *QueryHostRequest, opts ...grpc.CallOption) (*HostSet, error)
-	DescribeHost(ctx context.Context, in *DescribeHostRequest, opts ...grpc.CallOption) (*Host, error)
-	UpdateHost(ctx context.Context, in *UpdateHostRequest, opts ...grpc.CallOption) (*Host, error)
+	// 同步云商的主机资源(存在则更新, 不存在则创建)
 	SaveOrUpdateHost(ctx context.Context, in *Host, opts ...grpc.CallOption) (*Host, error)
+	// 查询本地同步后的主机资源列表
+	QueryHost(ctx context.Context, in *QueryHostRequest, opts ...grpc.CallOption) (*HostSet, error)
+	// 查询主机详情信息
+	DescribeHost(ctx context.Context, in *DescribeHostRequest, opts ...grpc.CallOption) (*Host, error)
+	// 更新主机信息
+	UpdateHost(ctx context.Context, in *UpdateHostRequest, opts ...grpc.CallOption) (*Host, error)
+	// 删除主机(软删除)
 	DeleteHost(ctx context.Context, in *DeleteHostRequest, opts ...grpc.CallOption) (*Host, error)
 }
 
@@ -37,6 +43,15 @@ func NewServiceClient(cc grpc.ClientConnInterface) ServiceClient {
 func (c *serviceClient) SaveHost(ctx context.Context, in *Host, opts ...grpc.CallOption) (*Host, error) {
 	out := new(Host)
 	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.host.Service/SaveHost", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serviceClient) SaveOrUpdateHost(ctx context.Context, in *Host, opts ...grpc.CallOption) (*Host, error) {
+	out := new(Host)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.host.Service/SaveOrUpdateHost", in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -70,15 +85,6 @@ func (c *serviceClient) UpdateHost(ctx context.Context, in *UpdateHostRequest, o
 	return out, nil
 }
 
-func (c *serviceClient) SaveOrUpdateHost(ctx context.Context, in *Host, opts ...grpc.CallOption) (*Host, error) {
-	out := new(Host)
-	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.host.Service/SaveOrUpdateHost", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *serviceClient) DeleteHost(ctx context.Context, in *DeleteHostRequest, opts ...grpc.CallOption) (*Host, error) {
 	out := new(Host)
 	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.host.Service/DeleteHost", in, out, opts...)
@@ -92,11 +98,17 @@ func (c *serviceClient) DeleteHost(ctx context.Context, in *DeleteHostRequest, o
 // All implementations must embed UnimplementedServiceServer
 // for forward compatibility
 type ServiceServer interface {
+	// 同步保存主机资源
 	SaveHost(context.Context, *Host) (*Host, error)
-	QueryHost(context.Context, *QueryHostRequest) (*HostSet, error)
-	DescribeHost(context.Context, *DescribeHostRequest) (*Host, error)
-	UpdateHost(context.Context, *UpdateHostRequest) (*Host, error)
+	// 同步云商的主机资源(存在则更新, 不存在则创建)
 	SaveOrUpdateHost(context.Context, *Host) (*Host, error)
+	// 查询本地同步后的主机资源列表
+	QueryHost(context.Context, *QueryHostRequest) (*HostSet, error)
+	// 查询主机详情信息
+	DescribeHost(context.Context, *DescribeHostRequest) (*Host, error)
+	// 更新主机信息
+	UpdateHost(context.Context, *UpdateHostRequest) (*Host, error)
+	// 删除主机(软删除)
 	DeleteHost(context.Context, *DeleteHostRequest) (*Host, error)
 	mustEmbedUnimplementedServiceServer()
 }
@@ -108,6 +120,9 @@ type UnimplementedServiceServer struct {
 func (UnimplementedServiceServer) SaveHost(context.Context, *Host) (*Host, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SaveHost not implemented")
 }
+func (UnimplementedServiceServer) SaveOrUpdateHost(context.Context, *Host) (*Host, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SaveOrUpdateHost not implemented")
+}
 func (UnimplementedServiceServer) QueryHost(context.Context, *QueryHostRequest) (*HostSet, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryHost not implemented")
 }
@@ -116,9 +131,6 @@ func (UnimplementedServiceServer) DescribeHost(context.Context, *DescribeHostReq
 }
 func (UnimplementedServiceServer) UpdateHost(context.Context, *UpdateHostRequest) (*Host, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateHost not implemented")
-}
-func (UnimplementedServiceServer) SaveOrUpdateHost(context.Context, *Host) (*Host, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method SaveOrUpdateHost not implemented")
 }
 func (UnimplementedServiceServer) DeleteHost(context.Context, *DeleteHostRequest) (*Host, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteHost not implemented")
@@ -150,6 +162,24 @@ func _Service_SaveHost_Handler(srv interface{}, ctx context.Context, dec func(in
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ServiceServer).SaveHost(ctx, req.(*Host))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Service_SaveOrUpdateHost_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Host)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).SaveOrUpdateHost(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.host.Service/SaveOrUpdateHost",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).SaveOrUpdateHost(ctx, req.(*Host))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -208,24 +238,6 @@ func _Service_UpdateHost_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Service_SaveOrUpdateHost_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Host)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ServiceServer).SaveOrUpdateHost(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/ahwhy.yCmdb.host.Service/SaveOrUpdateHost",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ServiceServer).SaveOrUpdateHost(ctx, req.(*Host))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _Service_DeleteHost_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteHostRequest)
 	if err := dec(in); err != nil {
@@ -256,6 +268,10 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Service_SaveHost_Handler,
 		},
 		{
+			MethodName: "SaveOrUpdateHost",
+			Handler:    _Service_SaveOrUpdateHost_Handler,
+		},
+		{
 			MethodName: "QueryHost",
 			Handler:    _Service_QueryHost_Handler,
 		},
@@ -268,14 +284,10 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Service_UpdateHost_Handler,
 		},
 		{
-			MethodName: "SaveOrUpdateHost",
-			Handler:    _Service_SaveOrUpdateHost_Handler,
-		},
-		{
 			MethodName: "DeleteHost",
 			Handler:    _Service_DeleteHost_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "app/host/pb/host.proto",
+	Metadata: "apps/host/pb/rpc.proto",
 }

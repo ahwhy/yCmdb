@@ -38,25 +38,28 @@ func (o *RdsOperater) transferSet(list *[]model.InstanceResponse) *rds.RDSSet {
 }
 
 func (o *RdsOperater) transferOne(ins model.InstanceResponse) *rds.RDS {
-	h := rds.NewDefaultRDS()
-	b := h.Base
-	b.Vendor = resource.Vendor_HUAWEI
-	b.Region = ins.Region
-	b.CreateAt = o.parseTime(ins.Created)
-	b.InstanceId = ins.Id
+	r := rds.NewDefaultRDS()
+	res := r.Resource
+	res.Meta.Id = ins.Id
+	res.Meta.CreateAt = o.parseTime(ins.Created)
 
-	i := h.Information
-	i.ExpireAt = o.parseTime(utils.PtrStrV(ins.ExpirationTime))
-	i.Category = ins.Type
-	i.Name = ins.Name
-	i.Description = utils.PtrStrV(ins.Alias)
-	i.Status = ins.Status
-	i.Tags = o.transferTags(ins.Tags)
-	i.PrivateIp, i.PublicIp = ins.PrivateIps, ins.PublicIps
-	i.PayType = o.getEnumValue(ins.ChargeInfo.ChargeMode)
-	i.Category = ins.FlavorRef
+	res.Spec.Vendor = resource.VENDOR_HUAWEI
+	res.Spec.Region = ins.Region
+	res.Spec.Name = ins.Name
+	res.Spec.Description = utils.PtrStrV(ins.Alias)
+	res.Spec.Category = ins.FlavorRef
+	res.Spec.ExpireAt = o.parseTime(utils.PtrStrV(ins.ExpirationTime))
+	res.Spec.Tags = resource.TagsFromMap(o.transferTags(ins.Tags))
 
-	d := h.Describe
+	chargeMode := o.getEnumValue(ins.ChargeInfo.ChargeMode)
+	res.Cost.PayMode = resource.PayModeFromString(chargeMode)
+	res.Cost.PayModeDetail = chargeMode
+
+	res.Status.Phase = ins.Status
+	res.Status.PrivateAddress = ins.PrivateIps
+	res.Status.PublicAddress = ins.PublicIps
+
+	d := r.Describe
 	cpu, _ := strconv.ParseInt(utils.PtrStrV(ins.Cpu), 10, 32)
 	mem, _ := strconv.ParseInt(utils.PtrStrV(ins.Mem), 10, 64)
 
@@ -71,7 +74,7 @@ func (o *RdsOperater) transferOne(ins model.InstanceResponse) *rds.RDS {
 	d.StorageCapacity = int64(ins.Volume.Size)
 	d.Port = int64(ins.Port)
 
-	return h
+	return r
 }
 
 func (o *RdsOperater) transferTags(tags []model.TagResponse) map[string]string {

@@ -134,7 +134,7 @@ func NewQueryBillRequestFromHTTP(r *http.Request) (*QueryBillRequest, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid vendor %q: %s", v, err)
 		}
-		req.Vendor = vendor
+		req.Vendor = &vendor
 	}
 
 	tags, err := parseBillTags(qs)

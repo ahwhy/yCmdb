@@ -31,7 +31,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 	}()
 
 	switch secret.Vendor {
-	case resource.Vendor_ALIYUN:
+	case resource.VENDOR_ALIYUN:
 		s.log.Debugf("sync aliyun ecs ...")
 		client := aliConn.NewAliCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		ec, err := client.EcsClient()
@@ -43,7 +43,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 		req := ecsOp.NewPageQueryRequest()
 		req.Rate = int(secret.RequestRate)
 		pager = operater.PageQuery(req)
-	case resource.Vendor_TENCENT:
+	case resource.VENDOR_TENCENT:
 		s.log.Debugf("sync txyun cvm ...")
 		client := txConn.NewTencentCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		cvmClient, err := client.CvmClient()
@@ -53,7 +53,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 		}
 		operater := cvmOp.NewCVMOperater(cvmClient)
 		pager = operater.PageQuery()
-	case resource.Vendor_HUAWEI:
+	case resource.VENDOR_HUAWEI:
 		s.log.Debugf("sync hwyun ecs ...")
 		client := hwConn.NewHuaweiCloudClient(secret.ApiKey, secret.ApiSecret, t.Region)
 		ec, err := client.EcsClient()
@@ -63,7 +63,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 		}
 		operater := hwEcsOp.NewEcsOperater(ec)
 		pager = operater.PageQuery()
-	case resource.Vendor_VSPHERE:
+	case resource.VENDOR_VSPHERE:
 		s.log.Debugf("sync vshpere vm ...")
 		client := vsConn.NewVsphereClient(secret.Address, secret.ApiKey, secret.ApiSecret)
 		ec, err := client.VimClient()
@@ -75,7 +75,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 		// 通过回调直接保存
 		err = operater.Query(func(h *host.Host) {
 			// 补充管理信息
-			h.Base.SecretId = secret.Id
+			setHostCredentialId(h, secret.Id)
 			s.SaveOrUpdateHost(ctx, h, t)
 		})
 		if err != nil {
@@ -109,7 +109,7 @@ func (s *service) syncHost(ctx context.Context, secret *secret.Secret, t *task.T
 			for i := range p.Data.Items {
 				target := p.Data.Items[i]
 				// 补充管理信息
-				target.Base.SecretId = secret.Id
+				setHostCredentialId(target, secret.Id)
 				s.SaveOrUpdateHost(ctx, target, t)
 			}
 		}
@@ -123,14 +123,42 @@ func (s *service) SaveOrUpdateHost(ctx context.Context, ins *host.Host, t *task.
 	var detail *task.Record
 	if err != nil {
 		s.log.Warnf("save host error, %s", err)
-		detail = task.NewSyncFailedRecord(t.Id, ins.Base.InstanceId, ins.Information.Name, err.Error())
+		detail = task.NewSyncFailedRecord(t.Id, hostId(ins), hostName(ins), err.Error())
 	} else {
 		s.log.Debugf("save host %s to db", h.ShortDesc())
-		detail = task.NewSyncSucceedRecord(t.Id, ins.Base.InstanceId, ins.Information.Name)
+		detail = task.NewSyncSucceedRecord(t.Id, hostId(ins), hostName(ins))
 	}
 
 	t.AddDetail(detail)
 	if err := s.insertTaskDetail(ctx, detail); err != nil {
 		s.log.Errorf("update detail error, %s", err)
 	}
+}
+
+// setHostCredentialId 写入同步凭证 ID
+func setHostCredentialId(h *host.Host, secretId string) {
+	if h == nil {
+		return
+	}
+	if h.Resource == nil {
+		h.Resource = resource.NewDefaultResource(resource.TYPE_HOST)
+	}
+	if h.Resource.Meta == nil {
+		h.Resource.Meta = &resource.Meta{}
+	}
+	h.Resource.Meta.CredentialId = secretId
+}
+
+func hostId(h *host.Host) string {
+	if h == nil || h.Resource == nil || h.Resource.Meta == nil {
+		return ""
+	}
+	return h.Resource.Meta.Id
+}
+
+func hostName(h *host.Host) string {
+	if h == nil || h.Resource == nil || h.Resource.Spec == nil {
+		return ""
+	}
+	return h.Resource.Spec.Name
 }

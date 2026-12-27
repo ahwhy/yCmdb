@@ -36,22 +36,23 @@ func (o *RdsOperater) transferSet(items []rds.DBInstanceAttribute) *cmdbRds.RDSS
 
 func (o *RdsOperater) transferOne(ins rds.DBInstanceAttribute) *cmdbRds.RDS {
 	r := cmdbRds.NewDefaultRDS()
+	res := r.Resource
+	res.Meta.Id = ins.DBInstanceId
+	res.Meta.CreateAt = o.parseTime(ins.CreationTime)
 
-	b := r.Base
-	b.Vendor = resource.Vendor_ALIYUN
-	b.Region = ins.RegionId
-	b.Zone = ins.ZoneId
-	b.CreateAt = o.parseTime(ins.CreationTime)
-	b.InstanceId = ins.DBInstanceId
+	res.Spec.Vendor = resource.VENDOR_ALIYUN
+	res.Spec.Region = ins.RegionId
+	res.Spec.Zone = ins.ZoneId
+	res.Spec.Name = ins.DBInstanceDescription
+	res.Spec.Description = ins.DBInstanceDescription
+	res.Spec.Type = ins.DBInstanceType
+	res.Spec.Category = ins.Category
+	res.Spec.ExpireAt = o.parseTime(ins.ExpireTime)
 
-	info := r.Information
-	info.ExpireAt = o.parseTime(ins.ExpireTime)
-	info.Name = ins.DBInstanceDescription
-	info.Type = ins.DBInstanceType
-	info.Description = ins.DBInstanceDescription
-	info.Status = ins.DBInstanceStatus
-	info.PayType = ins.PayType
-	info.Category = ins.Category
+	res.Cost.PayMode = resource.PayModeFromString(ins.PayType)
+	res.Cost.PayModeDetail = ins.PayType
+
+	res.Status.Phase = ins.DBInstanceStatus
 
 	desc := r.Describe
 	desc.EngineType = ins.Engine

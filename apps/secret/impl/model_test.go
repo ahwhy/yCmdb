@@ -12,7 +12,7 @@ func TestSecretRecordRoundTrip(t *testing.T) {
 		Id:              "sec-1",
 		CreateAt:        100,
 		Description:     "aliyun prod",
-		Vendor:          resource.Vendor_ALIYUN,
+		Vendor:          resource.VENDOR_ALIYUN,
 		AllowRegions:    []string{"cn-hangzhou", "cn-beijing"},
 		Address:         "https://ecs.aliyuncs.com",
 		CrendentialType: secret.CrendentialType_API_KEY,
@@ -30,7 +30,7 @@ func TestSecretRecordRoundTrip(t *testing.T) {
 	}
 
 	got := recordToSecret(rec)
-	if got.Vendor != resource.Vendor_ALIYUN || got.Description != "aliyun prod" {
+	if got.Vendor != resource.VENDOR_ALIYUN || got.Description != "aliyun prod" {
 		t.Fatalf("secret not restored: %+v", got)
 	}
 	if len(got.AllowRegions) != 2 || got.AllowRegions[0] != "cn-hangzhou" {

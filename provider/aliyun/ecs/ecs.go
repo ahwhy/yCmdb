@@ -35,22 +35,25 @@ func (o *EcsOperater) transferSet(items []ecs.Instance) *host.HostSet {
 // transferOne 转换单个实例配置
 func (o *EcsOperater) transferOne(ins ecs.Instance) *host.Host {
 	h := host.NewDefaultHost()
-	h.Base.Vendor = resource.Vendor_ALIYUN
-	h.Base.Region = ins.RegionId
-	h.Base.Zone = ins.ZoneId
+	res := h.Resource
+	res.Meta.Id = ins.InstanceId
+	res.Meta.CreateAt = o.parseTime(ins.CreationTime)
 
-	h.Base.CreateAt = o.parseTime(ins.CreationTime)
-	h.Base.InstanceId = ins.InstanceId
+	res.Spec.Vendor = resource.VENDOR_ALIYUN
+	res.Spec.Region = ins.RegionId
+	res.Spec.Zone = ins.ZoneId
+	res.Spec.Name = ins.InstanceName
+	res.Spec.Description = ins.Description
+	res.Spec.Type = ins.InstanceType
+	res.Spec.ExpireAt = o.parseTime(ins.ExpiredTime)
+	res.Spec.Tags = resource.TagsFromMap(o.transferTags(ins.Tags.Tag))
 
-	h.Information.ExpireAt = o.parseTime(ins.ExpiredTime)
-	h.Information.Type = ins.InstanceType
-	h.Information.Name = ins.InstanceName
-	h.Information.Description = ins.Description
-	h.Information.Status = ins.Status
-	h.Information.Tags = o.transferTags(ins.Tags.Tag)
-	h.Information.PublicIp = ins.PublicIpAddress.IpAddress
-	h.Information.PrivateIp = ins.InnerIpAddress.IpAddress
-	h.Information.PayType = ins.InstanceChargeType
+	res.Cost.PayMode = resource.PayModeFromString(ins.InstanceChargeType)
+	res.Cost.PayModeDetail = ins.InstanceChargeType
+
+	res.Status.Phase = ins.Status
+	res.Status.PublicAddress = ins.PublicIpAddress.IpAddress
+	res.Status.PrivateAddress = ins.InnerIpAddress.IpAddress
 
 	h.Describe.Cpu = int64(ins.CPU)
 	h.Describe.Memory = int64(ins.Memory)

@@ -33,20 +33,25 @@ func (o *CVMOperater) transferSet(items []*cvm.Instance) *host.HostSet {
 
 func (o *CVMOperater) transferOne(ins *cvm.Instance) *host.Host {
 	h := host.NewDefaultHost()
-	h.Base.Vendor = resource.Vendor_TENCENT
-	h.Base.Region = o.client.GetRegion()
-	h.Base.Zone = utils.PtrStrV(ins.Placement.Zone)
-	h.Base.CreateAt = o.parseTime(utils.PtrStrV(ins.CreatedTime))
-	h.Base.InstanceId = utils.PtrStrV(ins.InstanceId)
+	res := h.Resource
+	res.Meta.Id = utils.PtrStrV(ins.InstanceId)
+	res.Meta.CreateAt = o.parseTime(utils.PtrStrV(ins.CreatedTime))
 
-	h.Information.ExpireAt = o.parseTime(utils.PtrStrV(ins.ExpiredTime))
-	h.Information.Type = utils.PtrStrV(ins.InstanceType)
-	h.Information.Name = utils.PtrStrV(ins.InstanceName)
-	h.Information.Status = utils.PtrStrV(ins.InstanceState)
-	h.Information.Tags = transferTags(ins.Tags)
-	h.Information.PublicIp = utils.SlicePtrStrv(ins.PublicIpAddresses)
-	h.Information.PrivateIp = utils.SlicePtrStrv(ins.PrivateIpAddresses)
-	h.Information.PayType = utils.PtrStrV(ins.InstanceChargeType)
+	res.Spec.Vendor = resource.VENDOR_TENCENT
+	res.Spec.Region = o.client.GetRegion()
+	res.Spec.Zone = utils.PtrStrV(ins.Placement.Zone)
+	res.Spec.Name = utils.PtrStrV(ins.InstanceName)
+	res.Spec.Type = utils.PtrStrV(ins.InstanceType)
+	res.Spec.ExpireAt = o.parseTime(utils.PtrStrV(ins.ExpiredTime))
+	res.Spec.Tags = resource.TagsFromMap(transferTags(ins.Tags))
+
+	chargeType := utils.PtrStrV(ins.InstanceChargeType)
+	res.Cost.PayMode = resource.PayModeFromString(chargeType)
+	res.Cost.PayModeDetail = chargeType
+
+	res.Status.Phase = utils.PtrStrV(ins.InstanceState)
+	res.Status.PublicAddress = utils.SlicePtrStrv(ins.PublicIpAddresses)
+	res.Status.PrivateAddress = utils.SlicePtrStrv(ins.PrivateIpAddresses)
 
 	h.Describe.Cpu = utils.PtrInt64(ins.CPU)
 	h.Describe.Memory = utils.PtrInt64(ins.Memory)

@@ -34,31 +34,20 @@ func (o *CDBOperater) transferSet(items []*cdb.InstanceInfo) *rds.RDSSet {
 
 func (o *CDBOperater) transferOne(ins *cdb.InstanceInfo) *rds.RDS {
 	r := rds.NewDefaultRDS()
+	res := r.Resource
+	res.Meta.Id = utils.PtrStrV(ins.InstanceId)
+	res.Meta.CreateAt = o.parseTime(utils.PtrStrV(ins.CreateTime))
 
-	b := r.Base
-	b.Vendor = resource.Vendor_TENCENT
-	b.Region = utils.PtrStrV(ins.Region)
-	b.Zone = utils.PtrStrV(ins.Zone)
-	b.CreateAt = o.parseTime(utils.PtrStrV(ins.CreateTime))
-	b.InstanceId = utils.PtrStrV(ins.InstanceId)
-
-	info := r.Information
-	info.ExpireAt = o.parseTime(utils.PtrStrV(ins.DeadlineTime))
-	info.Name = utils.PtrStrV(ins.InstanceName)
-	info.Category = utils.PtrStrV(ins.DeviceType)
-	// info.Type = ins.DBInstanceType
-	// info.Description = ins.DBInstanceDescription
-	// info.Status = ins.DBInstanceStatus
-	// info.PayType = ins.PayType
+	res.Spec.Vendor = resource.VENDOR_TENCENT
+	res.Spec.Region = utils.PtrStrV(ins.Region)
+	res.Spec.Zone = utils.PtrStrV(ins.Zone)
+	res.Spec.Name = utils.PtrStrV(ins.InstanceName)
+	res.Spec.Category = utils.PtrStrV(ins.DeviceType)
+	res.Spec.ExpireAt = o.parseTime(utils.PtrStrV(ins.DeadlineTime))
 
 	desc := r.Describe
 	desc.EngineType = "MySQL"
 	desc.EngineVersion = utils.PtrStrV(ins.EngineVersion)
-	// desc.InstanceClass = ins.DBInstanceClass
-	// desc.ClassType = ins.DBInstanceClass
-	// desc.ExportType = ins.DBInstanceNetType
-	// desc.NetworkType = ins.InstanceNetworkType
-	// desc.Type = ins.DBInstanceType
 
 	return r
 }

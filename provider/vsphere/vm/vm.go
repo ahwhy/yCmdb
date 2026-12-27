@@ -6,12 +6,11 @@ import (
 	"github.com/ahwhy/yCmdb/apps/host"
 	"github.com/ahwhy/yCmdb/apps/resource"
 
+	"github.com/infraboard/mcube/logger"
+	"github.com/infraboard/mcube/logger/zap"
 	"github.com/vmware/govmomi/find"
 	"github.com/vmware/govmomi/vim25"
 	"github.com/vmware/govmomi/vim25/mo"
-	"github.com/infraboard/mcube/logger"
-	"github.com/infraboard/mcube/logger/zap"
-
 )
 
 func NewVmOperater(client *vim25.Client) *VMOperater {
@@ -32,21 +31,23 @@ type VMOperater struct {
 
 func (o *VMOperater) transferOne(ins *mo.VirtualMachine, dcName string) *host.Host {
 	h := host.NewDefaultHost()
-	h.Base.Vendor = resource.Vendor_VSPHERE
-	h.Base.Region = o.client.URL().Host
-	h.Base.Zone = dcName
-	h.Base.CreateAt = ins.Config.CreateDate.UnixNano() / 1000000
-	h.Base.InstanceId = ins.Config.Uuid
+	res := h.Resource
+	res.Meta.Id = ins.Config.Uuid
+	res.Meta.CreateAt = ins.Config.CreateDate.UnixNano() / 1000000
 
-	h.Information.Name = ins.Name
-	h.Information.Status = string(ins.Summary.Runtime.PowerState)
-	h.Information.PrivateIp = []string{ins.Guest.IpAddress}
+	res.Spec.Vendor = resource.VENDOR_VSPHERE
+	res.Spec.Region = o.client.URL().Host
+	res.Spec.Zone = dcName
+	res.Spec.Name = ins.Name
+
+	res.Status.Phase = string(ins.Summary.Runtime.PowerState)
+	res.Status.PrivateAddress = []string{ins.Guest.IpAddress}
 
 	h.Describe.Cpu = int64(ins.Config.Hardware.NumCPU)
 	h.Describe.Memory = int64(ins.Config.Hardware.MemoryMB)
 	h.Describe.OsType = ins.Guest.GuestFamily
 	h.Describe.OsName = ins.Guest.GuestFullName
 	h.Describe.SerialNumber = ins.Config.Uuid
-	
+
 	return h
 }

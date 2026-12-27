@@ -9,19 +9,21 @@ import (
 
 func TestRDSResourceRoundTrip(t *testing.T) {
 	r := rds.NewDefaultRDS()
-	r.Base.Id = "rm-123"
-	r.Base.InstanceId = "rm-123"
-	r.Base.Vendor = resource.Vendor_TENCENT
-	r.Base.Region = "ap-beijing"
-	r.Base.Zone = "ap-beijing-1"
-	r.Base.SecretId = "sec-1"
-	r.Base.SyncAt = 200
+	res := r.Resource
+	res.Meta.Id = "rm-123"
+	res.Meta.CredentialId = "sec-1"
+	res.Meta.SyncAt = 200
 
-	r.Information.Name = "mysql-1"
-	r.Information.Status = "online"
-	r.Information.PublicIp = []string{"1.2.3.4"}
-	r.Information.PrivateIp = []string{"10.0.0.1"}
-	r.Information.PayType = "PostPaid"
+	res.Spec.Vendor = resource.VENDOR_TENCENT
+	res.Spec.Region = "ap-beijing"
+	res.Spec.Zone = "ap-beijing-1"
+	res.Spec.Name = "mysql-1"
+	res.Spec.Tags = resource.TagsFromMap(map[string]string{"team": "data"})
+	res.Cost.PayMode = resource.PAY_MODE_POST_PAY
+	res.Cost.PayModeDetail = "PostPaid"
+	res.Status.Phase = "online"
+	res.Status.PublicAddress = []string{"1.2.3.4"}
+	res.Status.PrivateAddress = []string{"10.0.0.1"}
 
 	r.Describe.EngineType = "MYSQL"
 	r.Describe.EngineVersion = "8.0"
@@ -32,28 +34,37 @@ func TestRDSResourceRoundTrip(t *testing.T) {
 	r.Describe.SecurityIpList = []string{"1.1.1.1", "2.2.2.2"}
 	r.Describe.Extra = map[string]string{"deploy_mode": "HA"}
 
-	res := rdsToResource(r)
-	if res.Meta.Id != "rm-123" || res.Spec.ResourceType != resource.TYPE_RDS {
-		t.Fatalf("resource not mapped: %+v %+v", res.Meta, res.Spec)
+	out := rdsToResource(r)
+	if out.Meta.Id != "rm-123" || out.Spec.ResourceType != resource.TYPE_RDS {
+		t.Fatalf("resource not mapped: %+v %+v", out.Meta, out.Spec)
 	}
-	if res.Spec.Cpu != 2 || res.Spec.Memory != 4096 || res.Spec.Storage != 100 {
-		t.Fatalf("spec capacity not mapped: %+v", res.Spec)
+	if out.Spec.Vendor != resource.VENDOR_TENCENT || out.Spec.Name != "mysql-1" {
+		t.Fatalf("spec fields not mapped: %+v", out.Spec)
 	}
-	if res.Cost.PayMode != resource.PAY_MODE_POST_PAY {
-		t.Fatalf("pay mode not mapped: %+v", res.Cost)
+	if out.Spec.Cpu != 2 || out.Spec.Memory != 4096 || out.Spec.Storage != 100 {
+		t.Fatalf("spec capacity not mapped: %+v", out.Spec)
+	}
+	if out.Cost.PayMode != resource.PAY_MODE_POST_PAY {
+		t.Fatalf("pay mode not mapped: %+v", out.Cost)
+	}
+	if len(out.Spec.Tags) != 1 || out.Spec.Tags[0].Value != "data" {
+		t.Fatalf("tags not mapped: %+v", out.Spec.Tags)
 	}
 
-	rec := rdsToDescribeRecord(res.Meta.Id, r.Describe)
+	rec := rdsToDescribeRecord(out.Meta.Id, r.Describe)
 	if rec.SecurityIpList != "1.1.1.1,2.2.2.2" || rec.Port != 3306 || rec.Extra == "" {
 		t.Fatalf("describe record mismatch: %+v", rec)
 	}
 
-	got := resourceToRDS(res, rec)
-	if got.Base.Id != "rm-123" || got.Base.Vendor != resource.Vendor_TENCENT {
-		t.Fatalf("base not restored: %+v", got.Base)
+	got := resourceToRDS(out, rec)
+	if got.Resource.Meta.Id != "rm-123" || got.Resource.Spec.Vendor != resource.VENDOR_TENCENT {
+		t.Fatalf("resource not restored: %+v", got.Resource)
 	}
-	if got.Information.Name != "mysql-1" || got.Information.PayType != "PostPaid" {
-		t.Fatalf("information not restored: %+v", got.Information)
+	if got.Resource.Spec.Name != "mysql-1" || got.Resource.Cost.PayModeDetail != "PostPaid" {
+		t.Fatalf("resource fields not restored: %+v", got.Resource)
+	}
+	if got.Resource.Status.Phase != "online" || len(got.Resource.Status.PublicAddress) != 1 {
+		t.Fatalf("status not restored: %+v", got.Resource.Status)
 	}
 	if got.Describe.EngineType != "MYSQL" || got.Describe.Cpu != 2 || got.Describe.Port != 3306 {
 		t.Fatalf("describe not restored: %+v", got.Describe)

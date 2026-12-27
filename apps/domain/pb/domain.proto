@@ -1,9 +1,9 @@
 syntax = "proto3";
 
 package ahwhy.yCmdb.domain;
-option go_package="github.com/ahwhy/yCmdb/app/domain";
+option go_package="github.com/ahwhy/yCmdb/apps/domain";
 
-import "app/resource/pb/resource.proto";
+import "apps/resource/pb/resource.proto";
 import "github.com/infraboard/mcube/pb/page/page.proto";
 
 service Service {
@@ -12,8 +12,8 @@ service Service {
 }
 
 message Domain {
-    ahwhy.yCmdb.resource.Base base = 1;
-    ahwhy.yCmdb.resource.Information information = 2;
+    ahwhy.yCmdb.resource.Resource resource = 1;
+    reserved 2;
     Describe describe = 3;
     RecordSet records = 4;
 }

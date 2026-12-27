@@ -11,7 +11,7 @@ func TestTaskModelRoundTrip(t *testing.T) {
 	in := &task.Task{
 		Id:                "task-1",
 		Region:            "cn-hangzhou",
-		ResourceType:      resource.Type_HOST,
+		ResourceType:      resource.TYPE_HOST,
 		SecretId:          "sec-1",
 		SecretDescription: "aliyun[ak]",
 		Timeout:           1800,
@@ -32,7 +32,7 @@ func TestTaskModelRoundTrip(t *testing.T) {
 	if got.Id != in.Id || got.SecretId != in.SecretId || got.SecretDescription != in.SecretDescription {
 		t.Fatalf("task not restored: %+v", got)
 	}
-	if got.ResourceType != resource.Type_HOST || got.Status != task.Status_RUNNING {
+	if got.ResourceType != resource.TYPE_HOST || got.Status != task.Status_RUNNING {
 		t.Fatalf("enums not restored: %+v", got)
 	}
 	if got.TotalSucceed != 3 || got.TotalFailed != 1 || got.StartAt != 100 || got.EndAt != 200 {

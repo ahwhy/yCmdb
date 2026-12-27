@@ -27,9 +27,9 @@ message QueryBillRequest {
     // 资源所属环境
     // @gotags: json:"env"
     string env = 4;
-    // 厂商
+    // 厂商(可选, 未传时不过滤; 传入 ALIYUN 时也会按厂商过滤)
     // @gotags: json:"vendor"
-    ahwhy.yCmdb.resource.VENDOR vendor = 5;
+    optional ahwhy.yCmdb.resource.VENDOR vendor = 5;
     // 账单的月份
     // @gotags: json:"month"
     string month = 6;

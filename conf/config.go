@@ -202,18 +202,54 @@ func (m *mysql) getDBConn() (*sql.DB, error) {
 func newDefaultResource() *resource {
 	return &resource{
 		CacheEnabled:    true,
+		CacheBackend:    "memory",
 		CacheTTLSecond:  10,
 		CacheMaxEntries: 512,
+		Redis:           newDefaultResourceRedis(),
 	}
 }
 
 type resource struct {
-	// CacheEnabled 是否开启资源检索结果的内存缓存(写入时失效, 多实例部署存在 TTL 内的短暂不一致)
+	// CacheEnabled 是否开启资源查询缓存
 	CacheEnabled bool `toml:"cache_enabled" env:"RESOURCE_CACHE_ENABLED"`
+	// CacheBackend 缓存后端: memory(进程内, 默认) 或 redis(多实例共享)
+	CacheBackend string `toml:"cache_backend" env:"RESOURCE_CACHE_BACKEND"`
 	// CacheTTLSecond 缓存过期时间(秒)
 	CacheTTLSecond int `toml:"cache_ttl_second" env:"RESOURCE_CACHE_TTL_SECOND"`
-	// CacheMaxEntries 缓存最大条目数, 超出后清空重建
+	// CacheMaxEntries 进程内缓存最大条目数, 超出后清空重建(仅 memory 后端生效)
 	CacheMaxEntries int `toml:"cache_max_entries" env:"RESOURCE_CACHE_MAX_ENTRIES"`
+	// Redis 共享缓存配置(cache_backend = "redis" 时生效)
+	Redis *ResourceRedis `toml:"redis"`
+}
+
+func newDefaultResourceRedis() *ResourceRedis {
+	return &ResourceRedis{
+		Addr:               "127.0.0.1:6379",
+		Prefix:             "ycmdb:resource:",
+		DialTimeoutSecond:  2,
+		ReadTimeoutSecond:  1,
+		WriteTimeoutSecond: 1,
+		PoolSize:           16,
+	}
+}
+
+type ResourceRedis struct {
+	// Addr Redis 地址, 如 127.0.0.1:6379
+	Addr string `toml:"addr" env:"RESOURCE_REDIS_ADDR"`
+	// Password Redis 密码
+	Password string `toml:"password" env:"RESOURCE_REDIS_PASSWORD"`
+	// DB Redis 逻辑库编号
+	DB int `toml:"db" env:"RESOURCE_REDIS_DB"`
+	// Prefix 缓存 key 前缀
+	Prefix string `toml:"prefix" env:"RESOURCE_REDIS_PREFIX"`
+	// DialTimeoutSecond 建连超时(秒)
+	DialTimeoutSecond int `toml:"dial_timeout_second" env:"RESOURCE_REDIS_DIAL_TIMEOUT_SECOND"`
+	// ReadTimeoutSecond 读超时(秒)
+	ReadTimeoutSecond int `toml:"read_timeout_second" env:"RESOURCE_REDIS_READ_TIMEOUT_SECOND"`
+	// WriteTimeoutSecond 写超时(秒)
+	WriteTimeoutSecond int `toml:"write_timeout_second" env:"RESOURCE_REDIS_WRITE_TIMEOUT_SECOND"`
+	// PoolSize 连接池大小
+	PoolSize int `toml:"pool_size" env:"RESOURCE_REDIS_POOL_SIZE"`
 }
 
 // task 同步任务配置项

@@ -1,9 +1,9 @@
 syntax = "proto3";
 
 package ahwhy.yCmdb.slb;
-option go_package="github.com/ahwhy/yCmdb/app/slb";
+option go_package="github.com/ahwhy/yCmdb/apps/slb";
 
-import "app/resource/pb/resource.proto";
+import "apps/resource/pb/resource.proto";
 import "github.com/infraboard/mcube/pb/page/page.proto";
 
 service Service {
@@ -12,8 +12,8 @@ service Service {
 }
 
 message SLB {
-    ahwhy.yCmdb.resource.Base base = 1;
-    ahwhy.yCmdb.resource.Information information = 2;
+    ahwhy.yCmdb.resource.Resource resource = 1;
+    reserved 2;
     Describe describe = 3;
 }
 

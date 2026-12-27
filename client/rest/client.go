@@ -16,3 +16,8 @@ func NewClient(conf *Config) *ClientSet {
 type ClientSet struct {
 	c *rest.RESTClient
 }
+
+// Resource 资源检索服务客户端
+func (c *ClientSet) Resource() ResourceService {
+	return &resourceImpl{client: c.c}
+}

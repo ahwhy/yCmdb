@@ -75,7 +75,7 @@ func (h *handler) Registry(ws *restful.WebService) {
 		Returns(200, "OK", host.Host{}))
 
 	ws.Route(ws.PUT("/hosts/{id}").To(h.PutHost).
-		Doc("全量更新主机信息").
+		Doc("全量更新主机信息, 请求体 {\"spec\":{...},\"describe\":{...}}").
 		Param(idParam).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(label.Resource, h.Name()).
@@ -87,7 +87,7 @@ func (h *handler) Registry(ws *restful.WebService) {
 		Returns(200, "OK", host.Host{}))
 
 	ws.Route(ws.PATCH("/hosts/{id}").To(h.PatchHost).
-		Doc("局部更新主机信息").
+		Doc("局部更新主机信息, 仅更新请求体中出现的字段").
 		Param(idParam).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(label.Resource, h.Name()).
@@ -99,7 +99,7 @@ func (h *handler) Registry(ws *restful.WebService) {
 		Returns(200, "OK", host.Host{}))
 
 	ws.Route(ws.DELETE("/hosts/{id}").To(h.DeleteHost).
-		Doc("删除主机").
+		Doc("删除主机(软删除)").
 		Param(idParam).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Metadata(label.Resource, h.Name()).

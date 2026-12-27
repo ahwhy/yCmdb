@@ -43,7 +43,7 @@ func (h *handler) Registry(ws *restful.WebService) {
 	ws.Route(ws.GET("/bills").To(h.QueryBill).
 		Doc("查询按月聚合后的资源账单").
 		Param(ws.QueryParameter("month", "账单月份, 格式 YYYY-MM").DataType("string")).
-		Param(ws.QueryParameter("vendor", "云厂商, 如 TENCENT/HUAWEI; 注意受 proto 枚举限制, ALIYUN(0) 等价于不过滤").DataType("string")).
+		Param(ws.QueryParameter("vendor", "云厂商, 如 ALIYUN/TENCENT/HUAWEI/VSPHERE/AMAZON").DataType("string")).
 		Param(ws.QueryParameter("domain", "资源所属域").DataType("string")).
 		Param(ws.QueryParameter("namespace", "资源所属空间").DataType("string")).
 		Param(ws.QueryParameter("env", "资源所属环境").DataType("string")).

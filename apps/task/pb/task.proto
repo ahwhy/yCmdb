@@ -1,9 +1,9 @@
 syntax = "proto3";
 
 package ahwhy.yCmdb.task;
-option go_package="github.com/ahwhy/yCmdb/app/task";
+option go_package="github.com/ahwhy/yCmdb/apps/task";
 
-import "app/resource/pb/resource.proto";
+import "apps/resource/pb/resource.proto";
 
 service Service {
     rpc CreatTask (CreateTaskRequst) returns (Task);
@@ -34,7 +34,7 @@ message Task {
     string region = 2;
     // 同步的资源
     // @gotags: json:"resource_type"
-    ahwhy.yCmdb.resource.Type resource_type = 3;
+    ahwhy.yCmdb.resource.TYPE resource_type = 3;
     // 关联secret
     // @gotags: json:"secret_id"
     string secret_id = 4;
@@ -110,7 +110,7 @@ message CreateTaskRequst {
     // @gotags: json:"region"
     string region = 2;
     // @gotags: json:"resource_type"
-    ahwhy.yCmdb.resource.Type resource_type = 3;
+    ahwhy.yCmdb.resource.TYPE resource_type = 3;
     // @gotags: json:"timeout"
     int64 timeout = 4;
 }
@@ -120,8 +120,9 @@ message QueryTaskRequest {
     uint64 page_size = 1;
     // @gotags: json:"page_number"
     uint64 page_number = 2;
+    // 资源类型过滤(可选, 未传时不按类型过滤; HOST=0 也可以正常按 HOST 过滤)
     // @gotags: json:"resource_type"
-    ahwhy.yCmdb.resource.Type resource_type = 3;
+    optional ahwhy.yCmdb.resource.TYPE resource_type = 3;
     // @gotags: json:"keywords"
     string keywords = 4;
 }

@@ -49,20 +49,22 @@ func TestITHostLifecycle(t *testing.T) {
 	defer cleanupHostIT(t, db, id)
 
 	h := host.NewDefaultHost()
-	h.Base.Id = id
-	h.Base.InstanceId = id
-	h.Base.Vendor = resource.Vendor_ALIYUN
-	h.Base.Region = "cn-hangzhou"
-	h.Base.Zone = "cn-hangzhou-a"
-	h.Base.CreateAt = 100
-	h.Base.SecretId = "it-secret-1"
-	h.Information.Name = "it-host-1"
-	h.Information.Status = "Running"
-	h.Information.Category = "ecs"
-	h.Information.Type = "ecs.g7.large"
-	h.Information.PublicIp = []string{"1.2.3.4"}
-	h.Information.PrivateIp = []string{"10.0.0.5"}
-	h.Information.Tags = map[string]string{"env": "it"}
+	res := h.Resource
+	res.Meta.Id = id
+	res.Meta.CreateAt = 100
+	res.Meta.CredentialId = "it-secret-1"
+	res.Spec.Vendor = resource.VENDOR_ALIYUN
+	res.Spec.Region = "cn-hangzhou"
+	res.Spec.Zone = "cn-hangzhou-a"
+	res.Spec.Name = "it-host-1"
+	res.Spec.Category = "ecs"
+	res.Spec.Type = "ecs.g7.large"
+	res.Spec.Tags = resource.TagsFromMap(map[string]string{"env": "it"})
+	res.Cost.PayMode = resource.PAY_MODE_PRE_PAY
+	res.Cost.PayModeDetail = "PrePaid"
+	res.Status.Phase = "Running"
+	res.Status.PublicAddress = []string{"1.2.3.4"}
+	res.Status.PrivateAddress = []string{"10.0.0.5"}
 	h.Describe.Cpu = 4
 	h.Describe.Memory = 8192
 	h.Describe.SerialNumber = "sn-it-1"
@@ -79,14 +81,17 @@ func TestITHostLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("describe host error: %s", err)
 	}
-	if got.Information.Name != "it-host-1" || got.Describe.Cpu != 4 || got.Describe.SerialNumber != "sn-it-1" {
+	if got.Resource.Spec.Name != "it-host-1" || got.Describe.Cpu != 4 || got.Describe.SerialNumber != "sn-it-1" {
 		t.Fatalf("host fields not persisted: %+v", got)
 	}
-	if len(got.Describe.SecurityGroups) != 2 || len(got.Information.PublicIp) != 1 {
-		t.Fatalf("host slices not persisted: info=%+v desc=%+v", got.Information, got.Describe)
+	if len(got.Describe.SecurityGroups) != 2 || len(got.Resource.Status.PublicAddress) != 1 {
+		t.Fatalf("host slices not persisted: res=%+v desc=%+v", got.Resource, got.Describe)
 	}
-	if len(got.Information.Tags) != 1 || got.Information.Tags["env"] != "it" {
-		t.Fatalf("host tags not persisted: %+v", got.Information.Tags)
+	if len(got.Resource.Spec.Tags) != 1 || got.Resource.Spec.Tags[0].Key != "env" || got.Resource.Spec.Tags[0].Value != "it" {
+		t.Fatalf("host tags not persisted: %+v", got.Resource.Spec.Tags)
+	}
+	if got.Resource.Meta.CreateBy == "" || got.Resource.Meta.UpdateBy == "" || got.Resource.Meta.UpdateAt == 0 {
+		t.Fatalf("audit fields not persisted: %+v", got.Resource.Meta)
 	}
 
 	set, err := svc.QueryHost(ctx, &host.QueryHostRequest{Keywords: "it-host-1"})
@@ -102,14 +107,14 @@ func TestITHostLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("describe host before update error: %s", err)
 	}
-	upd.Information.Name = "it-host-1-renamed"
+	upd.Resource.Spec.Name = "it-host-1-renamed"
 	upd.Describe.Cpu = 8
 	if _, err := svc.UpdateHost(ctx, &host.UpdateHostRequest{
 		Id:         id,
 		UpdateMode: host.UpdateMode_PUT,
 		UpdateHostData: &host.UpdateHostData{
-			Information: upd.Information,
-			Describe:    upd.Describe,
+			Spec:     upd.Resource.Spec,
+			Describe: upd.Describe,
 		},
 	}); err != nil {
 		t.Fatalf("update host error: %s", err)
@@ -118,16 +123,19 @@ func TestITHostLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("describe host after update error: %s", err)
 	}
-	if got.Information.Name != "it-host-1-renamed" || got.Describe.Cpu != 8 {
-		t.Fatalf("host update not applied: name=%s cpu=%d", got.Information.Name, got.Describe.Cpu)
+	if got.Resource.Spec.Name != "it-host-1-renamed" || got.Describe.Cpu != 8 {
+		t.Fatalf("host update not applied: name=%s cpu=%d", got.Resource.Spec.Name, got.Describe.Cpu)
+	}
+	if got.Resource.Meta.CreateBy != h.Resource.Meta.CreateBy {
+		t.Fatalf("create_by should unchanged: got=%q want=%q", got.Resource.Meta.CreateBy, h.Resource.Meta.CreateBy)
 	}
 
-	// SaveOrUpdateHost 使用相同 instance id 应更新而不是新增
+	// SaveOrUpdateHost 使用相同 id 应更新而不是新增
 	again := host.NewDefaultHost()
-	again.Base.InstanceId = id
-	again.Base.Vendor = resource.Vendor_ALIYUN
-	again.Information.Name = "it-host-1-upsert"
-	again.Information.PrivateIp = []string{"10.0.0.6"}
+	again.Resource.Meta.Id = id
+	again.Resource.Spec.Vendor = resource.VENDOR_ALIYUN
+	again.Resource.Spec.Name = "it-host-1-upsert"
+	again.Resource.Status.PrivateAddress = []string{"10.0.0.6"}
 	if _, err := svc.SaveOrUpdateHost(ctx, again); err != nil {
 		t.Fatalf("save or update host error: %s", err)
 	}

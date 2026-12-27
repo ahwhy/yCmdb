@@ -28,7 +28,7 @@ func secretToRecord(ins *secret.Secret) *SecretRecord {
 		Id:              ins.Id,
 		CreateAt:        ins.CreateAt,
 		Description:     ins.Description,
-		Vendor:          int32(resource.LegacyVendorToVendor(ins.Vendor)),
+		Vendor:          int32(ins.Vendor),
 		Address:         ins.Address,
 		AllowRegions:    ins.AllowRegionString(),
 		CrendentialType: int32(ins.CrendentialType),
@@ -43,7 +43,7 @@ func recordToSecret(rec *SecretRecord) *secret.Secret {
 	ins.Id = rec.Id
 	ins.CreateAt = rec.CreateAt
 	ins.Description = rec.Description
-	ins.Vendor = resource.VendorToLegacyVendor(resource.VENDOR(rec.Vendor))
+	ins.Vendor = resource.VENDOR(rec.Vendor)
 	ins.Address = rec.Address
 	ins.LoadAllowRegionFromString(rec.AllowRegions)
 	ins.CrendentialType = secret.CrendentialType(rec.CrendentialType)

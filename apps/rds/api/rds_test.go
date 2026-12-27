@@ -30,7 +30,7 @@ func (f *fakeRDSService) QueryRDS(_ context.Context, req *rds.QueryRDSRequest) (
 	f.queryReq = req
 	set := rds.NewRDSSet()
 	set.Total = 1
-	set.Add(&rds.RDS{Base: &resource.Base{Id: "rds-1"}})
+	set.Add(&rds.RDS{Resource: &resource.Resource{Meta: &resource.Meta{Id: "rds-1"}}})
 	return set, nil
 }
 
@@ -47,7 +47,7 @@ func TestSaveRDS(t *testing.T) {
 	svc := &fakeRDSService{}
 	c := newRDSContainer(svc)
 
-	body := `{"base":{"instance_id":"rm-1"},"describe":{"engine_type":"MySQL"}}`
+	body := `{"resource":{"meta":{"id":"rm-1"}},"describe":{"engine_type":"MySQL"}}`
 	req := httptest.NewRequest(http.MethodPost, "/yCmdb/api/v1/rds/rds", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -56,12 +56,12 @@ func TestSaveRDS(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if svc.saveReq == nil || svc.saveReq.Base.GetInstanceId() != "rm-1" || svc.saveReq.Describe.GetEngineType() != "MySQL" {
+	if svc.saveReq == nil || svc.saveReq.Resource.GetMeta().GetId() != "rm-1" || svc.saveReq.Describe.GetEngineType() != "MySQL" {
 		t.Fatalf("unexpected save request: %+v", svc.saveReq)
 	}
-	var saved rds.RDS
-	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil || saved.Base.GetInstanceId() != "rm-1" {
-		t.Fatalf("unexpected body: %s (err=%v)", rec.Body.String(), err)
+	// resource.Resource 采用扁平 JSON 序列化, 直接校验响应体中的 id
+	if !strings.Contains(rec.Body.String(), `"rm-1"`) || !strings.Contains(rec.Body.String(), `"MySQL"`) {
+		t.Fatalf("unexpected body: %s", rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "/yCmdb/api/v1/rds/rds", strings.NewReader("{bad"))

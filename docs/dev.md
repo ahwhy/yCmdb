@@ -45,11 +45,23 @@ cp etc/config.example.toml etc/cmdb-api.local.toml
 # text 便于本地阅读；生产建议改为 json，访问日志会带 request_id/method/route/status/duration_ms/user 等字段
 format = "text"
 
-# 资源查询缓存(进程内, 写入时失效; 多实例部署存在 TTL 内的短暂不一致)
+# 资源查询缓存: memory(进程内, 默认) 或 redis(多实例共享)
 [resource]
 cache_enabled = true
+cache_backend = "memory"
 cache_ttl_second = 10
 cache_max_entries = 512
+
+# cache_backend = "redis" 时生效
+[resource.redis]
+addr = "127.0.0.1:6379"
+password = ""
+db = 0
+prefix = "ycmdb:resource:"
+dial_timeout_second = 2
+read_timeout_second = 1
+write_timeout_second = 1
+pool_size = 16
 
 # 同步任务并发控制：超额时在 queue_timeout_second 内排队，超时返回 HTTP 429
 [task]
@@ -97,14 +109,15 @@ make run CONF=etc/cmdb-api.local.toml
 |---|---|---|---|---|
 | resource | `/yCmdb/api/v1/resource` | `GET /search` | 检索资源 | Token |
 | | | `GET /discovery/prometheus` | Prometheus 服务发现 | Token |
-| host | `/yCmdb/api/v1/host` | `POST /hosts`、`GET /hosts`、`GET /hosts/{id}`、`PUT /hosts/{id}`、`PATCH /hosts/{id}`、`DELETE /hosts/{id}` | 主机管理；`PUT` 全量替换、`PATCH` 局部更新，请求体为 `{"information":{...},"describe":{...}}` | Token + RBAC |
+| host | `/yCmdb/api/v1/host` | `POST /hosts`、`GET /hosts`、`GET /hosts/{id}`、`PUT /hosts/{id}`、`PATCH /hosts/{id}`、`DELETE /hosts/{id}` | 主机管理；请求体为 `{"resource":{"meta":{...},"spec":{...},"cost":{...},"status":{...}},"describe":{...}}`（响应中 `resource` 为扁平序列化）；`PUT` 全量替换可编辑字段、`PATCH` 仅更新请求体出现的字段、`DELETE` 为软删除 | Token + RBAC |
 | secret | `/yCmdb/api/v1/secret` | `POST /secrets`、`GET /secrets`、`GET /secrets/{id}`、`DELETE /secrets/{id}` | 凭证管理；响应的 `api_secret` 一律脱敏为 `******` | Token + RBAC |
 | | | `GET /credential_types` | 凭证类型枚举（下拉框字典） | Token |
-| task | `/yCmdb/api/v1/task` | `POST /tasks`、`GET /tasks`、`GET /tasks/{id}`、`GET /tasks/{id}/records` | 资源同步任务（创建后异步执行，用 records 查看逐条结果）；并发已满且排队超时返回 `429`；请求可传 `timeout`(秒) 覆盖默认超时 | Token + RBAC |
-| rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` | RDS 实例保存与查询 | Token + RBAC |
+| task | `/yCmdb/api/v1/task` | `POST /tasks`、`GET /tasks`、`GET /tasks/{id}`、`GET /tasks/{id}/records` | 资源同步任务（创建后异步执行，用 records 查看逐条结果）；并发已满且排队超时返回 `429`；请求可传 `timeout`(秒) 覆盖默认超时；`GET /tasks` 支持 `page_size/page_number/keywords/resource_type` | Token + RBAC |
+| rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` | RDS 实例保存（`resource` + `describe`）与查询 | Token + RBAC |
 | bill | `/yCmdb/api/v1/bill` | `GET /bills`、`POST /bills/confirm`、`DELETE /bills?task_id=` | 账单查询 / 确认聚合 / 按任务删除 | Token + RBAC |
 
-账单查询参数：`month=YYYY-MM`、`vendor`（如 `TENCENT`/`HUAWEI`）、`domain`、`namespace`、`env`、`account_id`、`region_code`、`product_code`、`instance_id`、`tags=key=value[,key=value]`、`page_size`、`page_number`。
+账单查询参数：`month=YYYY-MM`、`vendor`（`ALIYUN/TENCENT/HUAWEI/VSPHERE/AMAZON`，大小写不敏感；`ALIYUN` 通过 proto3 `optional` 字段可正常过滤）、`domain`、`namespace`、`env`、`account_id`、`region_code`、`product_code`、`instance_id`、`tags=key=value[,key=value]`、`page_size`、`page_number`。
+任务查询参数：`page_size`、`page_number`、`keywords`、`resource_type`（如 `HOST`/`RDS`/`BILL`，非法值返回 `400`；`HOST=0` 借助 proto3 `optional` 可正常过滤）。
 `POST /bills/confirm` 请求体为 `{"task_id":"..."}`；`SyncBill` 仅由 task 模块内部通过 gRPC 调用，不暴露 HTTP 接口。
 写接口（`POST`/`PUT`/`PATCH`）的请求必须带 `Content-Type: application/json`，否则 go-restful 无法按 `Consumes` 匹配路由，会返回 `415`。
 所有列表接口的分页参数统一规则：`page_size` 默认 `20`、最大 `200`（超过按 `200` 处理），`page_number` 从 `1` 开始；偏移量有上限保护，避免超大分页参数拖垮数据库或在 32 位构建上发生整型溢出。
@@ -133,10 +146,12 @@ curl http://127.0.0.1:8050/apidocs.json
 
 ### 3.3 数据层：缓存、审计与软删除
 
-- **查询缓存**（`apps/resource/store/cache.go`）：`Search`/`LoadResources` 结果按请求/ID 缓存在进程内（TTL 与最大条目数见 `[resource]`）。任何 `SaveResource`/`DeleteResources` 都会使缓存整体失效；缓存 key 带版本号，避免并发写入时把过期结果回填进新版本缓存。缓存命中/未命中/条目数暴露在 `/metrics`。多实例部署时各实例缓存独立，其他实例的写入最多在 TTL 内不可见，因此默认 TTL 为 10s。
-- **审计字段**（`resource_meta`）：`create_at`/`create_by` 仅首次插入写入，之后更新保持不变；`update_at`/`update_by` 每次保存更新；`detete_at`/`detete_by` 记录软删除时间与操作人。操作人来源：REST 接口取 mcenter token 的 `username`，同步任务记为 `task:<task_id>`，其余默认 `system`。
+- **查询缓存**（`apps/resource/store/cache.go`、`cache_redis.go`）：`Search`/`LoadResources` 结果按请求/ID 缓存（TTL 见 `[resource].cache_ttl_second`）。任何 `SaveResource`/`DeleteResources` 都会使缓存整体失效；缓存 key 显式携带版本号（`search:v<version>:<hash>` / `load:v<version>:<hex>`），避免并发写入时把过期结果回填进新版本缓存。缓存命中/未命中/条目数暴露在 `/metrics`。
+  - `cache_backend = "memory"`（默认）：进程内缓存，最大条目数 `cache_max_entries`，写入时本实例立即失效；多实例部署时其他实例最多在 TTL 内不可见，因此默认 TTL 为 10s。
+  - `cache_backend = "redis"`：多实例共享缓存（go-redis），key 带 `[resource.redis].prefix` 与 TTL；失效通过 `INCR <prefix>version` 提升全局版本号，所有实例立即生效（旧 key 靠 TTL 自然过期）。启动时 Redis 不可达会打印告警并降级为关闭缓存（服务仍可启动）；运行期读写失败按未命中/忽略处理，日志限频。
+- **审计字段**（`resource_meta`）：`create_at`/`create_by` 仅首次插入写入，之后更新保持不变；`update_at`/`update_by` 每次保存更新；`detete_at`/`detete_by` 记录软删除时间与操作人。操作人来源：REST 接口取 mcenter token 的 `username`，同步任务记为 `task:<task_id>`，其余默认 `system`。`resource.Meta` proto 已包含 `update_at/create_by/update_by`，接口响应会返回这三个字段。
 - **软删除**：`DeleteResources` 只更新 `resource_meta.detete_at/detete_by`，`resource_spec/cost/status/tag` 保留用于审计与恢复；`Search`/`LoadResources` 自动过滤 `detete_at != 0` 的记录。对同一 `id` 再次 `SaveResource` 会自动恢复（清空删除标记）。
-- 说明：`resource.Meta` protobuf 暂未包含 `update_at/create_by/update_by` 字段，因此接口响应中不返回这三个审计字段，仅落库；后续迁移 proto 时再暴露。
+- **统一资源模型**：host/rds 等模块直接使用 `resource.Resource`（Meta/Spec/Cost/Status），旧的 `resource.Base/Information` 与 `legacy.go` 桥接已移除；枚举统一使用新版 `resource.VENDOR_*` / `resource.TYPE_*` / `resource.PAY_MODE_*`，HTTP/JSON 输入同时兼容枚举名（如 `TENCENT`、`HOST`）与数值字符串。
 
 ## 4. 测试
 
@@ -155,7 +170,7 @@ go test -count=1 -run IT ./apps/...
 make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 ```
 
-覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、资源缓存失效/审计字段/软删除与恢复、host/rds 生命周期、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测）、账单同步/确认/查询/删除，以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
+覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、资源缓存失效/审计字段/软删除与恢复、多实例共享缓存失效（`cache_shared_test.go`）与 Redis 后端校验（`cache_redis_test.go`，无需真实 Redis）、host/rds 生命周期（`PUT`/`PATCH`/软删除）、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测、`resource_type` 参数解析）、账单同步/确认/查询/删除（含 `vendor=ALIYUN` 过滤），以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
 
 ## 5. 已知问题(后续处理)
 
@@ -163,10 +178,9 @@ make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 - `[mcenter]` 未配置时服务启动会打印 registry 失败日志，但不影响本地进程运行。
 - host/secret/task/rds/bill 接口开启了 RBAC（`Permission`）：非超级管理员需要在 mcenter 中为其角色授予对应 endpoint 权限，否则返回 403；`resource/search`、`resource/discovery/prometheus`、`secret/credential_types` 仅校验 Token。
 - `GET /resource/discovery/prometheus` 现在也要求携带 Token（原实现未开启认证），Prometheus 抓取需配置 `authorization.credentials`。
-- `GET /bill/bills` 的 `vendor` 过滤受 proto 枚举限制：`ALIYUN` 即枚举 0，与“未指定”无法区分，传入时等价于不过滤；后续需把 proto 字段改为 optional 或 wrapper 后再放开。
-- 任务查询暂未支持 `resource_type` 过滤：`QueryTaskRequest.resource_type` 中 `HOST=0` 与“未指定”无法区分，需要先把 proto 字段改为 optional 或 string 后再启用。
-- 资源查询缓存为进程内缓存：多实例部署时不同实例之间最多存在 `cache_ttl_second` 的短暂不一致；若需要强一致可关闭缓存(`cache_enabled = false`)或后续改为 Redis 共享缓存。
 - `/metrics` 与 `/healthz` 不经过 mcenter 鉴权，生产环境需通过反向代理/防火墙限制 `/metrics` 仅监控系统可访问。
 - `/healthz` 每次探测会执行一次 DB ping；数据库故障期间配合探针重试可能每次等待最长 5s(首次建连) / 2s(ping 超时)，需合理设置探针超时时间。
 - 软删除数据默认不物理清理，长期运行需要定期归档/清理已删除的 `resource_meta` 及其子表数据（后续可加清理任务）。
-- `resource_meta` 的审计字段(`update_at/create_by/update_by`)暂未在 proto 中定义，接口不返回，仅落库。
+- Redis 共享缓存失效通过版本号 key 实现，被淘汰的旧 key 不会立即删除，依赖 TTL 自然过期；`cache_ttl_second` 不宜设置过大。
+- host/rds 的 HTTP 请求体中 `resource` 需按 `meta/spec/cost/status` 结构化传入（响应为扁平序列化），两者形态不对称，客户端对接时注意区分。
+- `make gen` 依赖本地 `protoc` 与 Go 插件；无 protoc 环境可使用仓库外自建的 protocompile 生成工具（见上文相关说明）。

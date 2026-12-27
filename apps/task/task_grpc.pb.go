@@ -205,5 +205,5 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "app/task/pb/task.proto",
+	Metadata: "apps/task/pb/task.proto",
 }

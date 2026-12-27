@@ -37,7 +37,7 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 	if req == nil {
 		return nil, exception.NewBadRequest("create task request required")
 	}
-	if !req.ResourceType.IsIn(resource.Type_HOST, resource.Type_RDS, resource.Type_BILL) {
+	if !req.ResourceType.IsIn(resource.TYPE_HOST, resource.TYPE_RDS, resource.TYPE_BILL) {
 		return nil, exception.NewBadRequest("unsupport resource type %s", req.ResourceType)
 	}
 	t, err := task.NewTaskFromReq(req)
@@ -52,7 +52,7 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 	t.UpdateSecretDesc(sec.ShortDesc())
 
 	// 如果不是vsphere 需要检查region
-	if !(sec.Vendor.Equal(resource.Vendor_VSPHERE) || req.ResourceType.IsIn(resource.Type_BILL)) {
+	if !(sec.Vendor.Equal(resource.VENDOR_VSPHERE) || req.ResourceType.IsIn(resource.TYPE_BILL)) {
 		if req.Region == "" {
 			return nil, exception.NewBadRequest("region required")
 		}
@@ -141,11 +141,11 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 		)
 
 		switch req.ResourceType {
-		case resource.Type_HOST:
+		case resource.TYPE_HOST:
 			s.syncHost(syncCtx, sec, t, s.SyncTaskCallback)
-		case resource.Type_BILL:
+		case resource.TYPE_BILL:
 			s.syncBill(syncCtx, sec, t, s.SyncTaskCallback)
-		case resource.Type_RDS:
+		case resource.TYPE_RDS:
 			s.syncRds(syncCtx, sec, t, s.SyncTaskCallback)
 		}
 	}()
@@ -155,6 +155,9 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 
 func (s *service) queryTasks(ctx context.Context, req *task.QueryTaskRequest) *gorm.DB {
 	q := s.db.WithContext(ctx).Model(&TaskModel{})
+	if req.ResourceType != nil {
+		q = q.Where("resource_type = ?", int32(*req.ResourceType))
+	}
 	if req.Keywords != "" {
 		like := "%" + req.Keywords + "%"
 		q = q.Where("id LIKE ? OR message LIKE ? OR credential_desc LIKE ?", like, like, like)

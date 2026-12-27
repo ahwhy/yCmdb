@@ -20,26 +20,28 @@ func normalizeRDS(r *rds.RDS) error {
 	if r == nil {
 		return fmt.Errorf("rds is nil")
 	}
-	if r.Base == nil {
-		r.Base = &resource.Base{}
+	if r.Resource == nil {
+		r.Resource = resource.NewDefaultResource(resource.TYPE_RDS)
 	}
-	if r.Information == nil {
-		r.Information = &resource.Information{}
+	if r.Resource.Meta == nil {
+		r.Resource.Meta = &resource.Meta{}
+	}
+	if r.Resource.Spec == nil {
+		r.Resource.Spec = &resource.Spec{}
+	}
+	if r.Resource.Cost == nil {
+		r.Resource.Cost = &resource.Cost{}
+	}
+	if r.Resource.Status == nil {
+		r.Resource.Status = &resource.Status{}
 	}
 	if r.Describe == nil {
 		r.Describe = &rds.Describe{}
 	}
-	if r.Base.InstanceId == "" {
-		r.Base.InstanceId = r.Base.Id
+	if r.Resource.Meta.Id == "" {
+		r.Resource.Meta.Id = xid.New().String()
 	}
-	if r.Base.Id == "" {
-		r.Base.Id = r.Base.InstanceId
-	}
-	if r.Base.Id == "" {
-		r.Base.Id = xid.New().String()
-		r.Base.InstanceId = r.Base.Id
-	}
-	r.Base.ResourceType = resource.Type_RDS
+	r.Resource.Spec.ResourceType = resource.TYPE_RDS
 	return nil
 }
 
@@ -75,7 +77,7 @@ func (s *service) SaveRDS(ctx context.Context, r *rds.RDS) (*rds.RDS, error) {
 	if err := normalizeRDS(r); err != nil {
 		return nil, exception.NewBadRequest("validate rds error, %s", err)
 	}
-	r.Base.SyncAt = ftime.Now().Timestamp()
+	r.Resource.Meta.SyncAt = ftime.Now().Timestamp()
 
 	res := rdsToResource(r)
 	rec := rdsToDescribeRecord(res.Meta.Id, r.Describe)
@@ -86,6 +88,12 @@ func (s *service) SaveRDS(ctx context.Context, r *rds.RDS) (*rds.RDS, error) {
 		}
 		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(rec).Error; err != nil {
 			return fmt.Errorf("save rds describe error, %s", err)
+		}
+		// 把存储层写入的审计字段同步回领域对象
+		if r.Resource != nil && r.Resource.Meta != nil {
+			r.Resource.Meta.CreateBy = res.Meta.CreateBy
+			r.Resource.Meta.UpdateAt = res.Meta.UpdateAt
+			r.Resource.Meta.UpdateBy = res.Meta.UpdateBy
 		}
 		return nil
 	})

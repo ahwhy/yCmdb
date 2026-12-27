@@ -61,7 +61,7 @@ func modelToTask(m *TaskModel) *task.Task {
 	return &task.Task{
 		Id:                m.Id,
 		Region:            m.Region,
-		ResourceType:      resource.Type(m.ResourceType),
+		ResourceType:      resource.TYPE(m.ResourceType),
 		SecretId:          m.CredentialId,
 		SecretDescription: m.CredentialDesc,
 		Timeout:           m.Timeout,
