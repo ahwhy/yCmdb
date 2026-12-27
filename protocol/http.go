@@ -8,6 +8,7 @@ import (
 
 	"github.com/ahwhy/yCmdb/apps"
 	"github.com/ahwhy/yCmdb/conf"
+	"github.com/ahwhy/yCmdb/metrics"
 	"github.com/ahwhy/yCmdb/swagger"
 	"github.com/ahwhy/yCmdb/version"
 
@@ -37,8 +38,12 @@ func NewHTTPService() *HTTPService {
 		CookiesAllowed: false,
 		Container:      r,
 	}
+	r.Filter(NewObservabilityFilter())
 	r.Filter(cors.Filter)
 	r.Filter(middleware.RestfulServerInterceptor())
+	r.Filter(ActorFilter)
+
+	registerDBMetrics()
 
 	server := &http.Server{
 		ReadHeaderTimeout: 60 * time.Second,
@@ -47,7 +52,8 @@ func NewHTTPService() *HTTPService {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20, // 1M
 		Addr:              conf.C().App.HTTPAddr(),
-		Handler:           r,
+		// /healthz、/metrics 不经过 mcenter 鉴权, 其余请求交给 RESTful 容器
+		Handler: newHTTPHandler(r, defaultHealthCheck, metrics.Handler()),
 	}
 
 	return &HTTPService{

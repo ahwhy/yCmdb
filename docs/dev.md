@@ -20,7 +20,15 @@ mysql -h127.0.0.1 -uroot -proot123456 -e "CREATE DATABASE cmdb DEFAULT CHARSET u
 mysql -h127.0.0.1 -uroot -proot123456 cmdb < docs/schema/tables.sql
 ```
 
-> 若之前已按旧版 `tables.sql` 建过表，需要重新导入或手动补齐 `resource_meta`、`resource_status` 的列，并把时间字段改为 `bigint(13)`。
+> 若之前已按旧版 `tables.sql` 建过表，需要重新导入或手动补齐缺失列并把时间字段改为 `bigint(13)`。
+> 本次新增的 `resource_meta` 审计字段可用以下 SQL 增量升级：
+>
+> ```sql
+> ALTER TABLE resource_meta
+>   ADD COLUMN update_at bigint(13) NOT NULL DEFAULT 0 COMMENT '更新时间' AFTER create_at,
+>   ADD COLUMN create_by varchar(64) NOT NULL DEFAULT '' COMMENT '创建人' AFTER update_at,
+>   ADD COLUMN update_by varchar(64) NOT NULL DEFAULT '' COMMENT '更新人' AFTER create_by;
+> ```
 
 ## 2. 本地配置
 
@@ -29,6 +37,27 @@ cp etc/config.example.toml etc/cmdb-api.local.toml
 ```
 
 按实际数据库账号修改 `[mysql]`，`[app].encrypt_key` 用于加密 `secret.api_secret`。
+
+与本次可观测性/性能相关的配置项（均已在 `config.example.toml` 给出示例）：
+
+```toml
+[log]
+# text 便于本地阅读；生产建议改为 json，访问日志会带 request_id/method/route/status/duration_ms/user 等字段
+format = "text"
+
+# 资源查询缓存(进程内, 写入时失效; 多实例部署存在 TTL 内的短暂不一致)
+[resource]
+cache_enabled = true
+cache_ttl_second = 10
+cache_max_entries = 512
+
+# 同步任务并发控制：超额时在 queue_timeout_second 内排队，超时返回 HTTP 429
+[task]
+max_concurrent = 4
+max_concurrent_per_secret = 1
+queue_timeout_second = 5
+sync_timeout_second = 1800
+```
 
 ## 3. 启动服务
 
@@ -43,6 +72,20 @@ make run CONF=etc/cmdb-api.local.toml
 - HTTP: `http://127.0.0.1:8050/yCmdb/api/v1/...`
 - gRPC: `127.0.0.1:18060`
 - OpenAPI: `http://127.0.0.1:8050/apidocs.json`
+- 健康检查: `GET http://127.0.0.1:8050/healthz`（探测 MySQL，失败返回 503）
+- Prometheus 指标: `GET http://127.0.0.1:8050/metrics`（不经过 mcenter 鉴权，生产需在网关/防火墙层限制访问）
+- gRPC 健康检查: `grpc.health.v1.Health/Check`（service 为空字符串）
+
+### 3.0 可观测性
+
+- **健康检查**：`/healthz` 返回 `{"status":"ok","version":"...","uptime_seconds":...,"checks":{"mysql":"ok"}}`；MySQL 不可用时返回 `503` 且 `checks.mysql` 为 `unhealthy`（不暴露内部错误细节，详细错误写入日志）。
+- **HTTP 指标**（`/metrics`）：
+  - `ycmdb_http_requests_total{method,route,code}`、`ycmdb_http_request_duration_seconds{method,route}`（`route` 为路由模版，避免路径参数造成标签基数膨胀）；
+  - `ycmdb_resource_cache_hits_total` / `ycmdb_resource_cache_misses_total` / `ycmdb_resource_cache_entries`；
+  - `ycmdb_task_created_total{resource_type}`、`ycmdb_task_rejected_total{resource_type,reason}`、`ycmdb_task_running`、`ycmdb_task_sync_duration_seconds{resource_type,status}`、`ycmdb_task_queue_wait_seconds`；
+  - `ycmdb_db_open_connections` / `in_use` / `idle` / `max_open_connections` 等连接池指标。
+- **访问日志**：每个进入 RESTful 路由的请求都会输出一条 `http request` 结构化日志（`request_id`、`method`、`route`、`path`、`status`、`duration_ms`、`client_ip`、`user`），并在响应头返回 `X-Request-Id`（请求已携带时原样透传）。`[log].format = "json"` 时直接输出 JSON。
+- **任务日志**：同步任务开始/结束各输出一条结构化日志（`task_id`、`resource_type`、`secret_id`、`status`、`total_succeed`、`total_failed`、`duration_ms`），失败原因记录在 `task.message` / `task_record`。
 
 说明：HTTP/gRPC 的认证与鉴权依赖 mcenter(`[mcenter]` 配置)。本地未部署 mcenter 时，服务可以正常启动、查询数据库，但受保护接口会返回 `401`。
 
@@ -57,7 +100,7 @@ make run CONF=etc/cmdb-api.local.toml
 | host | `/yCmdb/api/v1/host` | `POST /hosts`、`GET /hosts`、`GET /hosts/{id}`、`PUT /hosts/{id}`、`PATCH /hosts/{id}`、`DELETE /hosts/{id}` | 主机管理；`PUT` 全量替换、`PATCH` 局部更新，请求体为 `{"information":{...},"describe":{...}}` | Token + RBAC |
 | secret | `/yCmdb/api/v1/secret` | `POST /secrets`、`GET /secrets`、`GET /secrets/{id}`、`DELETE /secrets/{id}` | 凭证管理；响应的 `api_secret` 一律脱敏为 `******` | Token + RBAC |
 | | | `GET /credential_types` | 凭证类型枚举（下拉框字典） | Token |
-| task | `/yCmdb/api/v1/task` | `POST /tasks`、`GET /tasks`、`GET /tasks/{id}`、`GET /tasks/{id}/records` | 资源同步任务（创建后异步执行，用 records 查看逐条结果） | Token + RBAC |
+| task | `/yCmdb/api/v1/task` | `POST /tasks`、`GET /tasks`、`GET /tasks/{id}`、`GET /tasks/{id}/records` | 资源同步任务（创建后异步执行，用 records 查看逐条结果）；并发已满且排队超时返回 `429`；请求可传 `timeout`(秒) 覆盖默认超时 | Token + RBAC |
 | rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` | RDS 实例保存与查询 | Token + RBAC |
 | bill | `/yCmdb/api/v1/bill` | `GET /bills`、`POST /bills/confirm`、`DELETE /bills?task_id=` | 账单查询 / 确认聚合 / 按任务删除 | Token + RBAC |
 
@@ -87,6 +130,13 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 curl http://127.0.0.1:8050/apidocs.json
 ```
 
+### 3.3 数据层：缓存、审计与软删除
+
+- **查询缓存**（`apps/resource/store/cache.go`）：`Search`/`LoadResources` 结果按请求/ID 缓存在进程内（TTL 与最大条目数见 `[resource]`）。任何 `SaveResource`/`DeleteResources` 都会使缓存整体失效；缓存 key 带版本号，避免并发写入时把过期结果回填进新版本缓存。缓存命中/未命中/条目数暴露在 `/metrics`。多实例部署时各实例缓存独立，其他实例的写入最多在 TTL 内不可见，因此默认 TTL 为 10s。
+- **审计字段**（`resource_meta`）：`create_at`/`create_by` 仅首次插入写入，之后更新保持不变；`update_at`/`update_by` 每次保存更新；`detete_at`/`detete_by` 记录软删除时间与操作人。操作人来源：REST 接口取 mcenter token 的 `username`，同步任务记为 `task:<task_id>`，其余默认 `system`。
+- **软删除**：`DeleteResources` 只更新 `resource_meta.detete_at/detete_by`，`resource_spec/cost/status/tag` 保留用于审计与恢复；`Search`/`LoadResources` 自动过滤 `detete_at != 0` 的记录。对同一 `id` 再次 `SaveResource` 会自动恢复（清空删除标记）。
+- 说明：`resource.Meta` protobuf 暂未包含 `update_at/create_by/update_by` 字段，因此接口响应中不返回这三个审计字段，仅落库；后续迁移 proto 时再暴露。
+
 ## 4. 测试
 
 单元测试：
@@ -104,7 +154,7 @@ go test -count=1 -run IT ./apps/...
 make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 ```
 
-覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、host/rds 生命周期、secret 加密落库与脱敏查询、task 与 task_record、账单同步/确认/查询/删除。
+覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、资源缓存失效/审计字段/软删除与恢复、host/rds 生命周期、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测）、账单同步/确认/查询/删除，以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
 
 ## 5. 已知问题(后续处理)
 
@@ -113,3 +163,8 @@ make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 - host/secret/task/rds/bill 接口开启了 RBAC（`Permission`）：非超级管理员需要在 mcenter 中为其角色授予对应 endpoint 权限，否则返回 403；`resource/search`、`resource/discovery/prometheus`、`secret/credential_types` 仅校验 Token。
 - `GET /resource/discovery/prometheus` 现在也要求携带 Token（原实现未开启认证），Prometheus 抓取需配置 `authorization.credentials`。
 - `GET /bill/bills` 的 `vendor` 过滤受 proto 枚举限制：`ALIYUN` 即枚举 0，与“未指定”无法区分，传入时等价于不过滤；后续需把 proto 字段改为 optional 或 wrapper 后再放开。
+- 资源查询缓存为进程内缓存：多实例部署时不同实例之间最多存在 `cache_ttl_second` 的短暂不一致；若需要强一致可关闭缓存(`cache_enabled = false`)或后续改为 Redis 共享缓存。
+- `/metrics` 与 `/healthz` 不经过 mcenter 鉴权，生产环境需通过反向代理/防火墙限制 `/metrics` 仅监控系统可访问。
+- `/healthz` 每次探测会执行一次 DB ping；数据库故障期间配合探针重试可能每次等待最长 5s(首次建连) / 2s(ping 超时)，需合理设置探针超时时间。
+- 软删除数据默认不物理清理，长期运行需要定期归档/清理已删除的 `resource_meta` 及其子表数据（后续可加清理任务）。
+- `resource_meta` 的审计字段(`update_at/create_by/update_by`)暂未在 proto 中定义，接口不返回，仅落库。

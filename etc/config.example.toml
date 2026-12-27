@@ -30,5 +30,20 @@ timeout_second = 10
 [log]
 level = "debug"
 dir = "logs"
+# text 便于本地阅读, 生产建议 json(结构化日志)
 format = "text"
 to = "stdout"
+
+# 资源查询缓存(进程内缓存, 写入时失效; 多实例部署存在 TTL 内的短暂不一致, 建议保持较短 TTL)
+[resource]
+cache_enabled = true
+cache_ttl_second = 10
+cache_max_entries = 512
+
+# 同步任务并发控制(超额排队超时返回 HTTP 429)
+[task]
+max_concurrent = 4
+max_concurrent_per_secret = 1
+queue_timeout_second = 5
+# 单个同步任务默认超时(秒), 创建任务请求传 timeout 时优先使用请求值
+sync_timeout_second = 1800

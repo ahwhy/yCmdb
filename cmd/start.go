@@ -7,8 +7,10 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ahwhy/yCmdb/apps"
+	resourceStore "github.com/ahwhy/yCmdb/apps/resource/store"
 	"github.com/ahwhy/yCmdb/conf"
 	"github.com/ahwhy/yCmdb/protocol"
 
@@ -48,6 +50,14 @@ var serviceCmd = &cobra.Command{
 		if err := loadCache(); err != nil {
 			return err
 		}
+
+		// 初始化资源查询缓存
+		rc := conf.C().Resource
+		resourceStore.SetQueryCache(
+			rc.CacheEnabled,
+			time.Duration(rc.CacheTTLSecond)*time.Second,
+			rc.CacheMaxEntries,
+		)
 
 		// 初始化全局app
 		if err := apps.InitAllApp(); err != nil {

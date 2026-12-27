@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ahwhy/yCmdb/apps/resource"
 
@@ -12,6 +13,7 @@ import (
 
 // SaveResource 在事务中保存资源主数据(meta/spec/cost/status/tag)。
 // 已存在则更新，标签采用"先删后插"保证与传入的标签集合一致。
+// 审计字段: create_at/create_by 仅在首次插入时写入, update_at/update_by 每次保存更新。
 func SaveResource(tx *gorm.DB, res *resource.Resource) error {
 	if res == nil {
 		return fmt.Errorf("resource is nil")
@@ -25,7 +27,30 @@ func SaveResource(tx *gorm.DB, res *resource.Resource) error {
 		return err
 	}
 
-	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(meta).Error; err != nil {
+	now := time.Now().UnixMilli()
+	actor := ActorFromContext(tx.Statement.Context)
+	if res.Meta.CreateAt == 0 {
+		res.Meta.CreateAt = now
+	}
+	if meta.CreateAt == 0 {
+		meta.CreateAt = res.Meta.CreateAt
+	}
+	meta.CreateBy = actor
+	meta.UpdateBy = actor
+	meta.UpdateAt = now
+
+	// resource_meta 的 create_at/create_by 不参与冲突更新, 保留首次创建信息;
+	// detete_at/detete_by 参与更新, 重新保存可恢复被软删除的资源。
+	if err := tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"domain", "namespace", "env", "sync_at", "credential_id",
+			"serial_number", "usage_mode", "shared_policy",
+			"spec_hash", "cost_hash", "status_hash", "tag_hash", "relation_hash", "custom_hash",
+			"detete_at", "detete_by", "sync_by", "extra",
+			"update_at", "update_by",
+		}),
+	}).Create(meta).Error; err != nil {
 		return fmt.Errorf("save resource meta error, %s", err)
 	}
 	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(spec).Error; err != nil {
@@ -47,40 +72,58 @@ func SaveResource(tx *gorm.DB, res *resource.Resource) error {
 		}
 	}
 
+	// 写入成功后失效查询缓存
+	InvalidateQueryCache()
 	return nil
 }
 
-// DeleteResources 在事务中删除资源的全部数据。
+// DeleteResources 软删除资源: 标记 resource_meta.detete_at/detete_by, 子表保留以便审计与恢复。
+// 查询(Search/LoadResources)会自动过滤已软删除的数据; 再次 SaveResource 同一 id 会自动恢复。
 func DeleteResources(tx *gorm.DB, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceTag{}).Error; err != nil {
-		return fmt.Errorf("delete resource tag error, %s", err)
-	}
-	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceCost{}).Error; err != nil {
-		return fmt.Errorf("delete resource cost error, %s", err)
-	}
-	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceStatus{}).Error; err != nil {
-		return fmt.Errorf("delete resource status error, %s", err)
-	}
-	if err := tx.Where("resource_id IN ?", ids).Delete(&ResourceSpec{}).Error; err != nil {
-		return fmt.Errorf("delete resource spec error, %s", err)
-	}
-	if err := tx.Where("id IN ?", ids).Delete(&ResourceMeta{}).Error; err != nil {
+	now := time.Now().UnixMilli()
+	actor := ActorFromContext(tx.Statement.Context)
+	if err := tx.Model(&ResourceMeta{}).
+		Where("id IN ? AND detete_at = 0", ids).
+		Updates(map[string]interface{}{
+			"detete_at": now,
+			"detete_by": actor,
+			"update_at": now,
+			"update_by": actor,
+		}).Error; err != nil {
 		return fmt.Errorf("delete resource meta error, %s", err)
 	}
+
+	InvalidateQueryCache()
 	return nil
 }
 
-// LoadResources 按 id 批量加载完整资源，返回顺序与 ids 一致。
+// LoadResources 按 id 批量加载完整资源，返回顺序与 ids 一致，自动过滤已软删除的资源。
 func LoadResources(db *gorm.DB, ids []string) ([]*resource.Resource, error) {
 	if len(ids) == 0 {
 		return []*resource.Resource{}, nil
 	}
 
+	if cacheEnabled() {
+		key, ver := loadCacheKey(ids)
+		if items, ok := getLoadCache(key); ok {
+			return items, nil
+		}
+		items, err := loadResourcesDB(db, ids)
+		if err != nil {
+			return nil, err
+		}
+		putLoadCache(key, ver, items)
+		return items, nil
+	}
+	return loadResourcesDB(db, ids)
+}
+
+func loadResourcesDB(db *gorm.DB, ids []string) ([]*resource.Resource, error) {
 	var metas []ResourceMeta
-	if err := db.Where("id IN ?", ids).Find(&metas).Error; err != nil {
+	if err := db.Where("id IN ? AND detete_at = 0", ids).Find(&metas).Error; err != nil {
 		return nil, fmt.Errorf("load resource meta error, %s", err)
 	}
 	var specs []ResourceSpec
@@ -141,7 +184,8 @@ func LoadResources(db *gorm.DB, ids []string) ([]*resource.Resource, error) {
 func ApplyFilters(db *gorm.DB, req *resource.SearchRequest) *gorm.DB {
 	query := db.Table("resource_meta m").
 		Joins("LEFT JOIN resource_spec spsc ON spsc.resource_id = m.id").
-		Joins("LEFT JOIN resource_status st ON st.resource_id = m.id")
+		Joins("LEFT JOIN resource_status st ON st.resource_id = m.id").
+		Where("m.detete_at = 0")
 
 	if req == nil {
 		return query
@@ -225,10 +269,28 @@ func normalizeOperator(op string) string {
 }
 
 // Search 执行资源检索：先统计总数，再取当前页 id，最后批量加载详情。
+// 开启缓存时按请求内容缓存结果, 写入操作会自动使缓存失效。
 func Search(db *gorm.DB, req *resource.SearchRequest) (*resource.ResourceSet, error) {
 	if req == nil {
 		req = resource.NewSearchRequest()
 	}
+
+	if cacheEnabled() {
+		key, ver := searchCacheKey(req)
+		if set, ok := getSearchCache(key); ok {
+			return set, nil
+		}
+		set, err := searchDB(db, req)
+		if err != nil {
+			return nil, err
+		}
+		putSearchCache(key, ver, set)
+		return set, nil
+	}
+	return searchDB(db, req)
+}
+
+func searchDB(db *gorm.DB, req *resource.SearchRequest) (*resource.ResourceSet, error) {
 	set := resource.NewResourceSet()
 
 	var total int64

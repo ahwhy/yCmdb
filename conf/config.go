@@ -24,20 +24,24 @@ const (
 // Config 应用配置
 func newConfig() *Config {
 	return &Config{
-		App:     newDefaultAPP(),
-		Log:     newDefaultLog(),
-		MySQL:   newDefaultMySQL(),
-		Cache:   newDefaultCache(),
-		Mcenter: rpc.NewDefaultConfig(),
+		App:      newDefaultAPP(),
+		Log:      newDefaultLog(),
+		MySQL:    newDefaultMySQL(),
+		Cache:    newDefaultCache(),
+		Mcenter:  rpc.NewDefaultConfig(),
+		Resource: newDefaultResource(),
+		Task:     newDefaultTask(),
 	}
 }
 
 type Config struct {
-	App     *app        `toml:"app"`
-	Log     *log        `toml:"log"`
-	MySQL   *mysql      `toml:"mysql"`
-	Mcenter *rpc.Config `toml:"mcenter"`
-	Cache   *_cache     `toml:"cache"`
+	App      *app        `toml:"app"`
+	Log      *log        `toml:"log"`
+	MySQL    *mysql      `toml:"mysql"`
+	Mcenter  *rpc.Config `toml:"mcenter"`
+	Cache    *_cache     `toml:"cache"`
+	Resource *resource   `toml:"resource"`
+	Task     *task       `toml:"task"`
 }
 
 // InitGloabl 注入全局变量
@@ -188,6 +192,45 @@ func (m *mysql) getDBConn() (*sql.DB, error) {
 	}
 
 	return db, nil
+}
+
+// resource 资源模块配置项
+func newDefaultResource() *resource {
+	return &resource{
+		CacheEnabled:    true,
+		CacheTTLSecond:  10,
+		CacheMaxEntries: 512,
+	}
+}
+
+type resource struct {
+	// CacheEnabled 是否开启资源检索结果的内存缓存(写入时失效, 多实例部署存在 TTL 内的短暂不一致)
+	CacheEnabled bool `toml:"cache_enabled" env:"RESOURCE_CACHE_ENABLED"`
+	// CacheTTLSecond 缓存过期时间(秒)
+	CacheTTLSecond int `toml:"cache_ttl_second" env:"RESOURCE_CACHE_TTL_SECOND"`
+	// CacheMaxEntries 缓存最大条目数, 超出后清空重建
+	CacheMaxEntries int `toml:"cache_max_entries" env:"RESOURCE_CACHE_MAX_ENTRIES"`
+}
+
+// task 同步任务配置项
+func newDefaultTask() *task {
+	return &task{
+		MaxConcurrent:          4,
+		MaxConcurrentPerSecret: 1,
+		QueueTimeoutSecond:     5,
+		SyncTimeoutSecond:      1800,
+	}
+}
+
+type task struct {
+	// MaxConcurrent 全局同时执行的同步任务数上限
+	MaxConcurrent int `toml:"max_concurrent" env:"TASK_MAX_CONCURRENT"`
+	// MaxConcurrentPerSecret 单个凭证同时执行的同步任务数上限
+	MaxConcurrentPerSecret int `toml:"max_concurrent_per_secret" env:"TASK_MAX_CONCURRENT_PER_SECRET"`
+	// QueueTimeoutSecond 并发已满时等待槽位的最长时间(秒), <=0 表示不等待直接拒绝
+	QueueTimeoutSecond int `toml:"queue_timeout_second" env:"TASK_QUEUE_TIMEOUT_SECOND"`
+	// SyncTimeoutSecond 单个同步任务的默认超时时间(秒), 请求未指定 timeout 时使用
+	SyncTimeoutSecond int `toml:"sync_timeout_second" env:"TASK_SYNC_TIMEOUT_SECOND"`
 }
 
 func newDefaultCache() *_cache {

@@ -30,6 +30,9 @@ type ResourceMeta struct {
 	DeteteAt     int64  `gorm:"column:detete_at"`
 	DeteteBy     string `gorm:"column:detete_by"`
 	SyncBy       string `gorm:"column:sync_by"`
+	UpdateAt     int64  `gorm:"column:update_at"`
+	CreateBy     string `gorm:"column:create_by"`
+	UpdateBy     string `gorm:"column:update_by"`
 	Extra        string `gorm:"column:extra"`
 }
 

@@ -10,6 +10,8 @@ import (
 	"github.com/ahwhy/yCmdb/version"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/infraboard/mcenter/apps/instance"
 	"github.com/infraboard/mcenter/client/rpc"
@@ -27,13 +29,19 @@ func NewGRPCService() *GRPCService {
 		middleware.GrpcAuthUnaryServerInterceptor(version.ServiceName),
 	))
 
+	// 注册标准 gRPC 健康检查服务(grpc.health.v1.Health)
+	healthServer := health.NewServer()
+	healthpb.RegisterHealthServer(grpcServer, healthServer)
+	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+
 	// 控制Grpc启动其他服务, 比如注册中心
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &GRPCService{
-		svr: grpcServer,
-		l:   zap.L().Named("server.grpc"),
-		c:   conf.C(),
+		svr:    grpcServer,
+		l:      zap.L().Named("server.grpc"),
+		c:      conf.C(),
+		health: healthServer,
 
 		ctx:    ctx,
 		cancel: cancel,
@@ -43,9 +51,10 @@ func NewGRPCService() *GRPCService {
 
 // GRPCService grpc服务
 type GRPCService struct {
-	svr *grpc.Server
-	l   logger.Logger
-	c   *conf.Config
+	svr    *grpc.Server
+	l      logger.Logger
+	c      *conf.Config
+	health *health.Server
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -93,6 +102,10 @@ func (s *GRPCService) registry() {
 
 // Stop 启动GRPC服务
 func (s *GRPCService) Stop() error {
+	if s.health != nil {
+		s.health.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+	}
+
 	// 提前 剔除注册中心的地址
 	if s.ins != nil {
 		req := instance.NewUnregistryRequest(s.ins.Id)

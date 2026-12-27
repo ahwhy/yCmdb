@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/ahwhy/yCmdb/apps/resource"
 
@@ -149,7 +151,7 @@ func TestITStoreResourceLifecycle(t *testing.T) {
 		t.Fatalf("page 2 expect 1 item, got %d", len(set.Items))
 	}
 
-	// 删除: 子表数据一并清理
+	// 删除: 软删除 resource_meta, 子表保留以便审计与恢复
 	if err := db.Transaction(func(tx *gorm.DB) error { return DeleteResources(tx, ids) }); err != nil {
 		t.Fatalf("delete resources error: %s", err)
 	}
@@ -160,17 +162,155 @@ func TestITStoreResourceLifecycle(t *testing.T) {
 	if set.Total != 0 {
 		t.Fatalf("expect 0 after delete, got %d", set.Total)
 	}
-	for _, table := range []string{"resource_meta", "resource_spec", "resource_cost", "resource_status", "resource_tag"} {
-		col := "resource_id"
-		if table == "resource_meta" {
-			col = "id"
-		}
+	loaded, err = LoadResources(db, ids)
+	if err != nil {
+		t.Fatalf("load after delete error: %s", err)
+	}
+	if len(loaded) != 0 {
+		t.Fatalf("expect 0 after soft delete, got %d", len(loaded))
+	}
+	var deleted int64
+	if err := db.Model(&ResourceMeta{}).Where("id IN ? AND detete_at > 0", ids).Count(&deleted).Error; err != nil {
+		t.Fatalf("count soft-deleted meta error: %s", err)
+	}
+	if deleted != int64(len(ids)) {
+		t.Fatalf("expect %d soft-deleted meta rows, got %d", len(ids), deleted)
+	}
+	for _, table := range []string{"resource_tag"} {
 		var n int64
-		if err := db.Table(table).Where(col+" IN ?", ids).Count(&n).Error; err != nil {
+		if err := db.Table(table).Where("resource_id IN ?", ids).Count(&n).Error; err != nil {
 			t.Fatalf("count %s error: %s", table, err)
 		}
-		if n != 0 {
-			t.Fatalf("table %s still has %d rows", table, n)
+		if n == 0 {
+			t.Fatalf("soft delete should keep %s rows for audit", table)
 		}
+	}
+}
+
+func TestITStoreAuditSoftDeleteAndCache(t *testing.T) {
+	db := openITDB(t)
+	id := "it-audit-1"
+
+	hardCleanup := func() {
+		for _, table := range []string{"resource_tag", "resource_cost", "resource_status", "resource_spec"} {
+			if err := db.Exec("DELETE FROM "+table+" WHERE resource_id = ?", id).Error; err != nil {
+				t.Fatalf("cleanup %s error: %s", table, err)
+			}
+		}
+		if err := db.Exec("DELETE FROM resource_meta WHERE id = ?", id).Error; err != nil {
+			t.Fatalf("cleanup resource_meta error: %s", err)
+		}
+	}
+	hardCleanup()
+	defer hardCleanup()
+
+	// 开启查询缓存验证写入失效
+	SetQueryCache(true, time.Minute, 100)
+	defer SetQueryCache(false, 0, 0)
+
+	save := func(actor, name string) {
+		t.Helper()
+		res := sampleResource()
+		res.Meta.Id = id
+		res.Meta.Domain = "audit-domain"
+		res.Spec.Name = name
+		ctx := WithActor(context.Background(), actor)
+		if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return SaveResource(tx, res) }); err != nil {
+			t.Fatalf("save resource error: %s", err)
+		}
+	}
+
+	var meta ResourceMeta
+	loadMeta := func() ResourceMeta {
+		t.Helper()
+		var m ResourceMeta
+		if err := db.Where("id = ?", id).First(&m).Error; err != nil {
+			t.Fatalf("load meta error: %s", err)
+		}
+		return m
+	}
+
+	// 首次保存: create_by/update_by = alice
+	save("alice", "audit-v1")
+	meta = loadMeta()
+	if meta.CreateBy != "alice" || meta.UpdateBy != "alice" || meta.CreateAt == 0 || meta.UpdateAt == 0 {
+		t.Fatalf("unexpected create audit fields: %+v", meta)
+	}
+	firstCreateAt := meta.CreateAt
+
+	// 预热缓存并验证缓存命中
+	req := resource.NewSearchRequest()
+	req.Domain = "audit-domain"
+	set, err := Search(db, req)
+	if err != nil {
+		t.Fatalf("search error: %s", err)
+	}
+	if set.Total != 1 || set.Items[0].Spec.Name != "audit-v1" {
+		t.Fatalf("unexpected first search result: total=%d", set.Total)
+	}
+	cached, err := Search(db, req)
+	if err != nil {
+		t.Fatalf("second search error: %s", err)
+	}
+	if cached.Total != 1 || cached.Items[0].Spec.Name != "audit-v1" {
+		t.Fatalf("cached search result mismatch: total=%d", cached.Total)
+	}
+
+	// 更新: create_by/create_at 保留, update_by 变为 bob, 缓存失效后可查到新值
+	save("bob", "audit-v2")
+	meta = loadMeta()
+	if meta.CreateBy != "alice" || meta.CreateAt != firstCreateAt {
+		t.Fatalf("create audit fields should be preserved: %+v", meta)
+	}
+	if meta.UpdateBy != "bob" {
+		t.Fatalf("update_by = %q, want bob", meta.UpdateBy)
+	}
+	set, err = Search(db, req)
+	if err != nil {
+		t.Fatalf("search after update error: %s", err)
+	}
+	if set.Total != 1 || set.Items[0].Spec.Name != "audit-v2" {
+		t.Fatalf("cache not invalidated after save: total=%d", set.Total)
+	}
+
+	// 软删除: detete_at/detete_by 记录删除人与时间, 查询/加载均过滤
+	delCtx := WithActor(context.Background(), "carol")
+	if err := db.WithContext(delCtx).Transaction(func(tx *gorm.DB) error { return DeleteResources(tx, []string{id}) }); err != nil {
+		t.Fatalf("delete resource error: %s", err)
+	}
+	meta = loadMeta()
+	if meta.DeteteAt == 0 || meta.DeteteBy != "carol" || meta.UpdateBy != "carol" {
+		t.Fatalf("unexpected delete audit fields: %+v", meta)
+	}
+	set, err = Search(db, req)
+	if err != nil {
+		t.Fatalf("search after delete error: %s", err)
+	}
+	if set.Total != 0 {
+		t.Fatalf("soft-deleted resource should not be searchable, total=%d", set.Total)
+	}
+	loaded, err := LoadResources(db, []string{id})
+	if err != nil {
+		t.Fatalf("load after delete error: %s", err)
+	}
+	if len(loaded) != 0 {
+		t.Fatalf("soft-deleted resource should not be loadable, got %d", len(loaded))
+	}
+
+	// 重新保存同一 id 可恢复软删除数据
+	save("dave", "audit-v3")
+	meta = loadMeta()
+	if meta.DeteteAt != 0 || meta.DeteteBy != "" {
+		t.Fatalf("resurrected resource should clear delete audit fields: %+v", meta)
+	}
+	if meta.CreateBy != "alice" || meta.UpdateBy != "dave" {
+		t.Fatalf("unexpected audit fields after resurrect: %+v", meta)
+	}
+	set, err = Search(db, req)
+	if err != nil {
+		t.Fatalf("search after resurrect error: %s", err)
+	}
+	if set.Total != 1 || set.Items[0].Spec.Name != "audit-v3" {
+		t.Fatalf("resurrected resource should be searchable: total=%d", set.Total)
 	}
 }

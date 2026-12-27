@@ -3,14 +3,18 @@ package impl
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/ahwhy/yCmdb/apps/resource"
+	"github.com/ahwhy/yCmdb/apps/resource/store"
 	"github.com/ahwhy/yCmdb/apps/secret"
 	"github.com/ahwhy/yCmdb/apps/task"
 	"github.com/ahwhy/yCmdb/conf"
+	"github.com/ahwhy/yCmdb/metrics"
 
 	"github.com/infraboard/mcube/exception"
+	"github.com/infraboard/mcube/logger"
 	"gorm.io/gorm"
 )
 
@@ -29,6 +33,9 @@ func (s *service) SyncTaskCallback(t *task.Task) {
 func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*task.Task, error) {
 	if req == nil {
 		return nil, exception.NewBadRequest("create task request required")
+	}
+	if !req.ResourceType.IsIn(resource.Type_HOST, resource.Type_RDS, resource.Type_BILL) {
+		return nil, exception.NewBadRequest("unsupport resource type %s", req.ResourceType)
 	}
 	t, err := task.NewTaskFromReq(req)
 	if err != nil {
@@ -56,32 +63,82 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 		return nil, exception.NewInternalServerError("decrypt api secret error, %s", err)
 	}
 
+	// 任务超时: 请求指定优先(timeout 秒), 否则使用配置默认值
+	timeoutSec := int64(conf.C().Task.SyncTimeoutSecond)
+	if req.Timeout > 0 {
+		timeoutSec = req.Timeout
+	}
+	if timeoutSec <= 0 {
+		timeoutSec = 1800
+	}
+	t.Timeout = int32(timeoutSec)
+
+	// 并发控制: 获取全局/单凭证同步槽位, 超额排队超时返回 429
+	release, wait, reason, acqErr := s.getLimiter().Acquire(ctx, sec.Id)
+	if acqErr != nil {
+		metrics.TaskRejectedTotal.WithLabelValues(req.ResourceType.String(), reason).Inc()
+		s.log.Warnw("sync task rejected by concurrency limit",
+			logger.Field{Key: "secret_id", Value: sec.Id},
+			logger.Field{Key: "resource_type", Value: req.ResourceType.String()},
+			logger.Field{Key: "reason", Value: reason},
+			logger.Field{Key: "error", Value: acqErr.Error()},
+		)
+		return nil, exception.NewAPIException("yCmdb", http.StatusTooManyRequests, "同步任务并发已满",
+			"too many concurrent sync tasks (%s), please retry later", reason)
+	}
+	if wait > 0 {
+		metrics.TaskQueueWait.Observe(wait.Seconds())
+	}
+
 	// 先记录任务, 再异步执行同步逻辑, 避免回调更新任务时记录尚不存在
 	if err := s.insert(ctx, t); err != nil {
+		release()
 		return nil, exception.NewInternalServerError(err.Error())
 	}
 
-	// 资源同步
-	syncCtx, cancel := context.WithTimeout(context.Background(), time.Minute*30)
-	switch req.ResourceType {
-	case resource.Type_HOST:
-		go func() {
-			defer cancel()
+	// 异步执行同步逻辑; 审计操作人统一记为 task:<task_id>
+	syncCtx, cancel := context.WithTimeout(
+		store.WithActor(context.Background(), "task:"+t.Id),
+		time.Duration(timeoutSec)*time.Second,
+	)
+	go func() {
+		defer release()
+		defer cancel()
+
+		start := time.Now()
+		metrics.TaskCreatedTotal.WithLabelValues(req.ResourceType.String()).Inc()
+		metrics.TaskRunning.Inc()
+		defer func() {
+			metrics.TaskRunning.Dec()
+			metrics.TaskSyncDuration.WithLabelValues(req.ResourceType.String(), t.Status.String()).Observe(time.Since(start).Seconds())
+			s.log.Infow("sync task finished",
+				logger.Field{Key: "task_id", Value: t.Id},
+				logger.Field{Key: "resource_type", Value: req.ResourceType.String()},
+				logger.Field{Key: "secret_id", Value: sec.Id},
+				logger.Field{Key: "status", Value: t.Status.String()},
+				logger.Field{Key: "total_succeed", Value: t.TotalSucceed},
+				logger.Field{Key: "total_failed", Value: t.TotalFailed},
+				logger.Field{Key: "duration_ms", Value: float64(time.Since(start).Milliseconds())},
+			)
+		}()
+
+		s.log.Infow("sync task started",
+			logger.Field{Key: "task_id", Value: t.Id},
+			logger.Field{Key: "resource_type", Value: req.ResourceType.String()},
+			logger.Field{Key: "secret_id", Value: sec.Id},
+			logger.Field{Key: "region", Value: t.Region},
+			logger.Field{Key: "timeout_second", Value: timeoutSec},
+		)
+
+		switch req.ResourceType {
+		case resource.Type_HOST:
 			s.syncHost(syncCtx, sec, t, s.SyncTaskCallback)
-		}()
-	case resource.Type_BILL:
-		go func() {
-			defer cancel()
+		case resource.Type_BILL:
 			s.syncBill(syncCtx, sec, t, s.SyncTaskCallback)
-		}()
-	case resource.Type_RDS:
-		go func() {
-			defer cancel()
+		case resource.Type_RDS:
 			s.syncRds(syncCtx, sec, t, s.SyncTaskCallback)
-		}()
-	default:
-		cancel()
-	}
+		}
+	}()
 
 	return t, nil
 }

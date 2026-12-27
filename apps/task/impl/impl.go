@@ -1,6 +1,9 @@
 package impl
 
 import (
+	"sync"
+	"time"
+
 	"github.com/ahwhy/yCmdb/apps"
 	"github.com/ahwhy/yCmdb/apps/bill"
 	"github.com/ahwhy/yCmdb/apps/host"
@@ -29,6 +32,19 @@ type service struct {
 	rds    rds.ServiceServer
 	secret secret.ServiceServer
 	bill   bill.ServiceServer
+
+	limiter     *taskLimiter
+	limiterOnce sync.Once
+}
+
+// getLimiter 返回并发控制器; 正常路径由 Config 初始化, 单测等场景下按默认配置懒加载。
+func (s *service) getLimiter() *taskLimiter {
+	s.limiterOnce.Do(func() {
+		if s.limiter == nil {
+			s.limiter = defaultTaskLimiter()
+		}
+	})
+	return s.limiter
 }
 
 func (s *service) Config() error {
@@ -46,6 +62,9 @@ func (s *service) Config() error {
 	s.rds = apps.GetGrpcApp(rds.AppName).(rds.ServiceServer)
 	s.secret = apps.GetGrpcApp(secret.AppName).(secret.ServiceServer)
 	s.bill = apps.GetGrpcApp(bill.AppName).(bill.ServiceServer)
+
+	tc := conf.C().Task
+	s.limiter = newTaskLimiter(tc.MaxConcurrent, tc.MaxConcurrentPerSecret, time.Duration(tc.QueueTimeoutSecond)*time.Second)
 
 	return nil
 }
