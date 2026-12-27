@@ -173,11 +173,13 @@ func (m *mysql) GetDB() (*sql.DB, error) {
 
 // getDBConn use to get db connection pool
 func (m *mysql) getDBConn() (*sql.DB, error) {
-	zap.L().Named("config").Infof("connect to mysql: %s:%s", m.Host, m.Port)
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8&multiStatements=true", m.UserName, m.Password, m.Host, m.Port, m.Database)
+	// 日志/错误信息中只包含地址与库名, 避免把密码泄漏到日志
+	addr := fmt.Sprintf("%s:%s/%s", m.Host, m.Port, m.Database)
+	zap.L().Named("config").Infof("connect to mysql: %s", addr)
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4", m.UserName, m.Password, m.Host, m.Port, m.Database)
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("connect to mysql<%s> error, %s", dsn, err.Error())
+		return nil, fmt.Errorf("connect to mysql<%s> error, %s", addr, err.Error())
 	}
 
 	db.SetMaxOpenConns(m.MaxOpenConn)
@@ -188,7 +190,9 @@ func (m *mysql) getDBConn() (*sql.DB, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
-		return nil, fmt.Errorf("ping mysql<%s> error, %s", dsn, err.Error())
+		// 建连失败时关闭连接池, 避免每次重试泄漏 *sql.DB 及其后台连接
+		_ = db.Close()
+		return nil, fmt.Errorf("ping mysql<%s> error, %s", addr, err.Error())
 	}
 
 	return db, nil

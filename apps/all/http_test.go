@@ -145,8 +145,16 @@ func TestLoadRESTfulAppPaths(t *testing.T) {
 	apps.LoadRESTfulApp("/yCmdb/api", c)
 
 	got := map[string]int{}
+	hasRootFallback := false
 	for _, ws := range c.RegisteredWebServices() {
+		if ws.RootPath() == "/" {
+			hasRootFallback = true
+			continue
+		}
 		got[ws.RootPath()] = len(ws.Routes())
+	}
+	if !hasRootFallback {
+		t.Fatalf("missing root fallback webservice")
 	}
 
 	want := map[string]int{}

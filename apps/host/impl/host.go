@@ -94,6 +94,8 @@ func (s *service) SaveHost(ctx context.Context, h *host.Host) (*host.Host, error
 	if err != nil {
 		return nil, exception.NewInternalServerError("save host error, %s", err)
 	}
+	// 提交后再次失效, 避免提交前并发读到旧数据并回填缓存
+	store.InvalidateQueryCache()
 	return h, nil
 }
 
@@ -197,6 +199,7 @@ func (s *service) UpdateHost(ctx context.Context, req *host.UpdateHostRequest) (
 	if err != nil {
 		return nil, exception.NewInternalServerError("update host error, %s", err)
 	}
+	store.InvalidateQueryCache()
 	return ins, nil
 }
 
@@ -238,5 +241,6 @@ func (s *service) DeleteHost(ctx context.Context, req *host.DeleteHostRequest) (
 	if err != nil {
 		return nil, exception.NewInternalServerError("delete host error, %s", err)
 	}
+	store.InvalidateQueryCache()
 	return ins, nil
 }

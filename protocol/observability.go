@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -23,6 +24,55 @@ import (
 )
 
 var serviceStartTime = time.Now()
+
+// unmatchedRoute 未匹配到任何 RESTful 路由时使用的指标标签。
+// 使用固定值而不是真实 URL 路径, 避免 404 扫描等请求造成 Prometheus 标签基数爆炸。
+const unmatchedRoute = "unmatched"
+
+// statusRecorder 记录真实写出的 HTTP 状态码。
+// go-restful 在路由匹配失败(404/405/415)时会把响应直接写到原始 ResponseWriter 上,
+// 此时容器过滤器拿到的 *restful.Response 仍是默认的 200, 需要借助它拿到真实状态码。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(r.ResponseWriter).Hijack()
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+type statusRecorderKey struct{}
+
+// withStatusRecorder 为后续处理链路注入状态记录器, 供访问日志过滤器读取真实状态码。
+func withStatusRecorder(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		ctx := context.WithValue(r.Context(), statusRecorderKey{}, rec)
+		next.ServeHTTP(rec, r.WithContext(ctx))
+	})
+}
 
 // ActorFilter 从 mcenter 校验通过后的 token 中取出用户名, 注入到请求上下文,
 // 供 store 层写入审计字段(create_by/update_by/detete_by)。
@@ -55,10 +105,13 @@ func NewObservabilityFilter() restful.FilterFunction {
 		duration := time.Since(start)
 		method := req.Request.Method
 		route := req.SelectedRoutePath()
-		if route == "" {
-			route = req.Request.URL.Path
-		}
 		status := resp.StatusCode()
+		if route == "" {
+			route = unmatchedRoute
+			if rec, ok := req.Request.Context().Value(statusRecorderKey{}).(*statusRecorder); ok && rec.status != 0 {
+				status = rec.status
+			}
+		}
 
 		metrics.HTTPRequestsTotal.WithLabelValues(method, route, strconv.Itoa(status)).Inc()
 		metrics.HTTPRequestDuration.WithLabelValues(method, route).Observe(duration.Seconds())
@@ -105,6 +158,12 @@ type healthCheckFunc func(context.Context) error
 // newHealthHandler 构建 /healthz 处理器, 探测失败时返回 503。
 func newHealthHandler(check healthCheckFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 
@@ -151,7 +210,7 @@ func newHTTPHandler(container http.Handler, check healthCheckFunc, metricsHandle
 	if metricsHandler != nil {
 		mux.Handle("/metrics", metricsHandler)
 	}
-	mux.Handle("/", container)
+	mux.Handle("/", withStatusRecorder(container))
 	return mux
 }
 

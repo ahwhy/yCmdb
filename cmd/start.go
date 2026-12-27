@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -64,7 +65,7 @@ var serviceCmd = &cobra.Command{
 			return err
 		}
 
-		// 启动服务
+		// 启动服务, 等待退出信号或 HTTP 服务异常退出
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT)
 
@@ -74,16 +75,7 @@ var serviceCmd = &cobra.Command{
 			return err
 		}
 
-		// 等待信号处理
-		go svc.waitSign(ch)
-		// 启动服务
-		if err := svc.start(); err != nil {
-			if !strings.Contains(err.Error(), "http: Server closed") {
-				return err
-			}
-		}
-
-		return nil
+		return svc.run(ch)
 	},
 }
 
@@ -194,27 +186,52 @@ type service struct {
 	log  logger.Logger
 }
 
-func (s *service) start() error {
+// run 启动 HTTP/gRPC 服务并阻塞等待退出信号或 HTTP 服务退出。
+func (s *service) run(sign chan os.Signal) error {
 	s.log.Infof("loaded grpc app: %s", apps.LoadedGrpcApp())
 	s.log.Infof("loaded http app: %s", apps.LoadedRESTfulApp())
 	s.log.Infof("loaded internal app: %s", apps.LoadedInternalApp())
 
 	go s.grpc.Start()
-	return s.http.Start()
+
+	httpErr := make(chan error, 1)
+	go func() {
+		httpErr <- s.http.Start()
+	}()
+
+	select {
+	case sg := <-sign:
+		s.log.Infof("receive signal '%v', start graceful shutdown", sg.String())
+		s.shutdown()
+		return nil
+	case err := <-httpErr:
+		// HTTP 启动失败或提前退出时同步关闭 gRPC, 避免只停止一半服务
+		s.shutdown()
+		if err != nil && !strings.Contains(err.Error(), "http: Server closed") {
+			return err
+		}
+		return nil
+	}
 }
 
-func (s *service) waitSign(sign chan os.Signal) {
-	for sg := range sign {
-		switch v := sg.(type) {
-		default:
-			s.log.Infof("receive signal '%v', start graceful shutdown", v.String())
-			if err := s.http.Stop(); err != nil {
-				s.log.Errorf("graceful shutdown err: %s, force exit", err)
-			}
-			s.log.Infof("service stop complete")
-			return
+// shutdown 并行优雅关闭 gRPC 与 HTTP 服务并等待完成。
+func (s *service) shutdown() {
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if err := s.grpc.Stop(); err != nil {
+			s.log.Errorf("graceful shutdown grpc err: %s", err)
 		}
-	}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := s.http.Stop(); err != nil {
+			s.log.Errorf("graceful shutdown http err: %s", err)
+		}
+	}()
+	wg.Wait()
+	s.log.Infof("service stop complete")
 }
 
 func init() {

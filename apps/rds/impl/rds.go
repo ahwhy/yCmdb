@@ -92,6 +92,8 @@ func (s *service) SaveRDS(ctx context.Context, r *rds.RDS) (*rds.RDS, error) {
 	if err != nil {
 		return nil, exception.NewInternalServerError("save rds error, %s", err)
 	}
+	// 提交后再次失效, 避免提交前并发读到旧数据并回填缓存
+	store.InvalidateQueryCache()
 	return r, nil
 }
 

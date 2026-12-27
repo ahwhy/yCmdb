@@ -6,6 +6,7 @@ import (
 
 	"github.com/ahwhy/yCmdb/apps/bill"
 	"github.com/ahwhy/yCmdb/apps/resource"
+	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/infraboard/mcube/exception"
 	"gorm.io/gorm"
@@ -100,21 +101,15 @@ func (s *service) QueryBill(ctx context.Context, req *bill.QueryBillRequest) (*b
 	set.Sum.RealCost = sum.RealCost
 	set.Sum.OutstandingAmount = sum.OutstandingAmount
 
-	pageSize := int(req.Page.GetPageSize())
-	if pageSize <= 0 {
-		pageSize = 20
-	}
-	pageNumber := int(req.Page.GetPageNumber())
-	if pageNumber <= 0 {
-		pageNumber = 1
-	}
+	pageSize := utils.NormalizePageSize(int64(req.Page.GetPageSize()))
+	pageNumber := utils.NormalizePageNumber(int64(req.Page.GetPageNumber()))
 
 	var rows []*BillResource
 	if err := filter().
 		Select("br.*").
 		Order("br.real_cost DESC, br.resource_id ASC").
-		Offset((pageNumber - 1) * pageSize).
-		Limit(pageSize).
+		Offset(int(utils.PageOffset(pageNumber, pageSize))).
+		Limit(int(pageSize)).
 		Scan(&rows).Error; err != nil {
 		return nil, exception.NewInternalServerError("query bill error, %s", err)
 	}

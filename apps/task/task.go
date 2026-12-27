@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ahwhy/yCmdb/utils"
+
 	"github.com/go-playground/validator/v10"
 	"github.com/infraboard/mcube/exception"
 	"github.com/infraboard/mcube/types/ftime"
@@ -131,12 +133,8 @@ func NewQueryTaskRequestFromHTTP(r *http.Request) *QueryTaskRequest {
 	psUint64, _ := strconv.ParseUint(ps, 10, 64)
 	pnUint64, _ := strconv.ParseUint(pn, 10, 64)
 
-	if psUint64 == 0 {
-		psUint64 = 20
-	}
-	if pnUint64 == 0 {
-		pnUint64 = 1
-	}
+	psUint64 = uint64(utils.NormalizePageSize(int64(psUint64)))
+	pnUint64 = uint64(utils.NormalizePageNumber(int64(pnUint64)))
 	return &QueryTaskRequest{
 		PageSize:   psUint64,
 		PageNumber: pnUint64,

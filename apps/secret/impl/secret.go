@@ -6,6 +6,7 @@ import (
 
 	"github.com/ahwhy/yCmdb/apps/secret"
 	"github.com/ahwhy/yCmdb/conf"
+	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/infraboard/mcube/exception"
 	"gorm.io/gorm"
@@ -46,14 +47,8 @@ func (s *service) QuerySecret(ctx context.Context, req *secret.QuerySecretReques
 	if req == nil {
 		req = secret.NewQuerySecretRequest()
 	}
-	pageSize := req.PageSize
-	if pageSize == 0 {
-		pageSize = 20
-	}
-	pageNumber := req.PageNumber
-	if pageNumber == 0 {
-		pageNumber = 1
-	}
+	pageSize := utils.NormalizePageSize(int64(req.PageSize))
+	pageNumber := utils.NormalizePageNumber(int64(req.PageNumber))
 
 	var total int64
 	if err := s.querySecret(ctx, req).Count(&total).Error; err != nil {
@@ -62,8 +57,8 @@ func (s *service) QuerySecret(ctx context.Context, req *secret.QuerySecretReques
 
 	var records []SecretRecord
 	err := s.querySecret(ctx, req).
-		Order("create_at DESC").
-		Offset(int((pageNumber - 1) * pageSize)).
+		Order("create_at DESC, id DESC").
+		Offset(int(utils.PageOffset(pageNumber, pageSize))).
 		Limit(int(pageSize)).
 		Find(&records).Error
 	if err != nil {

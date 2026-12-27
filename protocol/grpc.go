@@ -3,6 +3,7 @@ package protocol
 import (
 	"context"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/ahwhy/yCmdb/apps"
@@ -58,7 +59,10 @@ type GRPCService struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	ins    *instance.Instance
+
+	mu  sync.Mutex
+	ins *instance.Instance
+
 	client *rpc.ClientSet
 }
 
@@ -80,9 +84,10 @@ func (s *GRPCService) Start() {
 	if err := s.svr.Serve(lis); err != nil {
 		if err == grpc.ErrServerStopped {
 			s.l.Info("service is stopped")
+			return
 		}
 
-		s.l.Error("start grpc service error, %s", err.Error())
+		s.l.Errorf("start grpc service error, %s", err.Error())
 		return
 	}
 }
@@ -95,20 +100,25 @@ func (s *GRPCService) registry() {
 		s.l.Errorf("registry to mcenter error, %s", err)
 		return
 	}
+	s.mu.Lock()
 	s.ins = ins
+	s.mu.Unlock()
 
 	s.l.Infof("registry instance to mcenter success")
 }
 
-// Stop 启动GRPC服务
+// Stop 停止GRPC服务
 func (s *GRPCService) Stop() error {
+	// 提前标记健康检查不可用, 并剔除注册中心地址
 	if s.health != nil {
 		s.health.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	}
 
-	// 提前 剔除注册中心的地址
-	if s.ins != nil {
-		req := instance.NewUnregistryRequest(s.ins.Id)
+	s.mu.Lock()
+	ins := s.ins
+	s.mu.Unlock()
+	if ins != nil {
+		req := instance.NewUnregistryRequest(ins.Id)
 		if _, err := s.client.Instance().UnRegistryInstance(s.ctx, req); err != nil {
 			s.l.Errorf("unregistry error, %s", err)
 		} else {
@@ -116,7 +126,18 @@ func (s *GRPCService) Stop() error {
 		}
 	}
 
-	s.svr.GracefulStop()
+	// 优雅停止, 超时后强制停止, 避免长连接/长请求阻塞进程退出
+	done := make(chan struct{})
+	go func() {
+		s.svr.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		s.l.Warn("grpc graceful stop timeout, force stop")
+		s.svr.Stop()
+	}
 
 	s.cancel()
 	return nil

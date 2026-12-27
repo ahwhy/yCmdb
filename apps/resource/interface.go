@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ahwhy/yCmdb/utils"
+
 	"github.com/go-playground/validator/v10"
 	"github.com/infraboard/mcube/http/request"
 	"github.com/infraboard/mcube/pb/page"
@@ -84,31 +86,25 @@ func NewSearchRequestFromHTTP(r *http.Request) (*SearchRequest, error) {
 	return req, nil
 }
 
-// PageOffset 计算分页偏移量, 优先使用显式 Offset
+// PageOffset 计算分页偏移量, 优先使用显式 Offset; 分页大小与偏移量均做了上限保护
 func (req *SearchRequest) PageOffset() int64 {
 	if req.Page == nil {
 		return 0
 	}
-	if req.Page.GetOffset() != 0 {
-		return req.Page.GetOffset()
+	if off := req.Page.GetOffset(); off > 0 {
+		return utils.ClampPageOffset(off)
 	}
-	ps := req.Page.GetPageSize()
-	if ps == 0 {
-		ps = request.DefaultPageSize
-	}
-	pn := req.Page.GetPageNumber()
-	if pn == 0 {
-		pn = request.DefaultPageNumber
-	}
-	return int64(ps * (pn - 1))
+	ps := utils.NormalizePageSize(int64(req.Page.GetPageSize()))
+	pn := utils.NormalizePageNumber(int64(req.Page.GetPageNumber()))
+	return utils.PageOffset(pn, ps)
 }
 
-// PageSizeValue 获取分页大小, 未设置时返回默认值
+// PageSizeValue 获取分页大小, 未设置时返回默认值, 超过上限时截断
 func (req *SearchRequest) PageSizeValue() int64 {
-	if req.Page == nil || req.Page.GetPageSize() == 0 {
-		return int64(request.DefaultPageSize)
+	if req.Page == nil {
+		return utils.DefaultPageSize
 	}
-	return int64(req.Page.GetPageSize())
+	return utils.NormalizePageSize(int64(req.Page.GetPageSize()))
 }
 
 func (req *SearchRequest) HasTag() bool {

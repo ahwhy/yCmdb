@@ -65,6 +65,12 @@ func LoadRESTfulApp(pathPrefix string, root *restful.Container) {
 		api.Registry(ws)
 		root.Add(ws)
 	}
+
+	// 根路径兜底 WebService(无路由): 让未命中任何模块前缀的请求也进入 go-restful 容器,
+	// 从而经过访问日志/指标过滤器并返回标准 404; 否则会被 http.ServeMux 提前 404, 绕过过滤器。
+	fallback := new(restful.WebService)
+	fallback.Path("/")
+	root.Add(fallback)
 }
 
 // DecodeJSONBody 解析 JSON 请求体, 解析失败统一转换为 BadRequest 异常

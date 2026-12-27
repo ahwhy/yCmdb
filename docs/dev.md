@@ -78,9 +78,9 @@ make run CONF=etc/cmdb-api.local.toml
 
 ### 3.0 可观测性
 
-- **健康检查**：`/healthz` 返回 `{"status":"ok","version":"...","uptime_seconds":...,"checks":{"mysql":"ok"}}`；MySQL 不可用时返回 `503` 且 `checks.mysql` 为 `unhealthy`（不暴露内部错误细节，详细错误写入日志）。
+- **健康检查**：`GET`/`HEAD /healthz` 返回 `{"status":"ok","version":"...","uptime_seconds":...,"checks":{"mysql":"ok"}}`；MySQL 不可用时返回 `503` 且 `checks.mysql` 为 `unhealthy`（不暴露内部错误细节，详细错误写入日志）；其他方法返回 `405`。收到 `SIGINT`/`SIGTERM` 等信号时，HTTP 与 gRPC 会并行优雅关闭（gRPC 10 秒未完成则强制停止）。
 - **HTTP 指标**（`/metrics`）：
-  - `ycmdb_http_requests_total{method,route,code}`、`ycmdb_http_request_duration_seconds{method,route}`（`route` 为路由模版，避免路径参数造成标签基数膨胀）；
+  - `ycmdb_http_requests_total{method,route,code}`、`ycmdb_http_request_duration_seconds{method,route}`（`route` 为路由模版，避免路径参数造成标签基数膨胀；未匹配到任何路由的请求统一归类为 `route="unmatched"`，并通过外层状态记录器还原真实的 `404/405/415` 状态码）；
   - `ycmdb_resource_cache_hits_total` / `ycmdb_resource_cache_misses_total` / `ycmdb_resource_cache_entries`；
   - `ycmdb_task_created_total{resource_type}`、`ycmdb_task_rejected_total{resource_type,reason}`、`ycmdb_task_running`、`ycmdb_task_sync_duration_seconds{resource_type,status}`、`ycmdb_task_queue_wait_seconds`；
   - `ycmdb_db_open_connections` / `in_use` / `idle` / `max_open_connections` 等连接池指标。
@@ -107,6 +107,7 @@ make run CONF=etc/cmdb-api.local.toml
 账单查询参数：`month=YYYY-MM`、`vendor`（如 `TENCENT`/`HUAWEI`）、`domain`、`namespace`、`env`、`account_id`、`region_code`、`product_code`、`instance_id`、`tags=key=value[,key=value]`、`page_size`、`page_number`。
 `POST /bills/confirm` 请求体为 `{"task_id":"..."}`；`SyncBill` 仅由 task 模块内部通过 gRPC 调用，不暴露 HTTP 接口。
 写接口（`POST`/`PUT`/`PATCH`）的请求必须带 `Content-Type: application/json`，否则 go-restful 无法按 `Consumes` 匹配路由，会返回 `415`。
+所有列表接口的分页参数统一规则：`page_size` 默认 `20`、最大 `200`（超过按 `200` 处理），`page_number` 从 `1` 开始；偏移量有上限保护，避免超大分页参数拖垮数据库或在 32 位构建上发生整型溢出。
 
 ### 3.2 鉴权说明（mcenter）
 
@@ -163,6 +164,7 @@ make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 - host/secret/task/rds/bill 接口开启了 RBAC（`Permission`）：非超级管理员需要在 mcenter 中为其角色授予对应 endpoint 权限，否则返回 403；`resource/search`、`resource/discovery/prometheus`、`secret/credential_types` 仅校验 Token。
 - `GET /resource/discovery/prometheus` 现在也要求携带 Token（原实现未开启认证），Prometheus 抓取需配置 `authorization.credentials`。
 - `GET /bill/bills` 的 `vendor` 过滤受 proto 枚举限制：`ALIYUN` 即枚举 0，与“未指定”无法区分，传入时等价于不过滤；后续需把 proto 字段改为 optional 或 wrapper 后再放开。
+- 任务查询暂未支持 `resource_type` 过滤：`QueryTaskRequest.resource_type` 中 `HOST=0` 与“未指定”无法区分，需要先把 proto 字段改为 optional 或 string 后再启用。
 - 资源查询缓存为进程内缓存：多实例部署时不同实例之间最多存在 `cache_ttl_second` 的短暂不一致；若需要强一致可关闭缓存(`cache_enabled = false`)或后续改为 Redis 共享缓存。
 - `/metrics` 与 `/healthz` 不经过 mcenter 鉴权，生产环境需通过反向代理/防火墙限制 `/metrics` 仅监控系统可访问。
 - `/healthz` 每次探测会执行一次 DB ping；数据库故障期间配合探针重试可能每次等待最长 5s(首次建连) / 2s(ping 超时)，需合理设置探针超时时间。

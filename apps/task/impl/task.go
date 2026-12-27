@@ -3,6 +3,7 @@ package impl
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"time"
 
@@ -12,9 +13,11 @@ import (
 	"github.com/ahwhy/yCmdb/apps/task"
 	"github.com/ahwhy/yCmdb/conf"
 	"github.com/ahwhy/yCmdb/metrics"
+	"github.com/ahwhy/yCmdb/utils"
 
 	"github.com/infraboard/mcube/exception"
 	"github.com/infraboard/mcube/logger"
+	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
 
@@ -71,6 +74,9 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 	if timeoutSec <= 0 {
 		timeoutSec = 1800
 	}
+	if timeoutSec > math.MaxInt32 {
+		timeoutSec = math.MaxInt32
+	}
 	t.Timeout = int32(timeoutSec)
 
 	// 并发控制: 获取全局/单凭证同步槽位, 超额排队超时返回 429
@@ -95,6 +101,10 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 		release()
 		return nil, exception.NewInternalServerError(err.Error())
 	}
+
+	// 返回给调用方的是初始状态快照: 异步协程会持续修改 t(状态/耗时/成功失败计数),
+	// 直接返回 t 会与 gRPC 序列化/JSON 编码产生数据竞争。
+	snapshot := proto.Clone(t).(*task.Task)
 
 	// 异步执行同步逻辑; 审计操作人统一记为 task:<task_id>
 	syncCtx, cancel := context.WithTimeout(
@@ -140,7 +150,7 @@ func (s *service) CreatTask(ctx context.Context, req *task.CreateTaskRequst) (*t
 		}
 	}()
 
-	return t, nil
+	return snapshot, nil
 }
 
 func (s *service) queryTasks(ctx context.Context, req *task.QueryTaskRequest) *gorm.DB {
@@ -156,14 +166,8 @@ func (s *service) QueryTask(ctx context.Context, req *task.QueryTaskRequest) (*t
 	if req == nil {
 		req = &task.QueryTaskRequest{PageSize: 20, PageNumber: 1}
 	}
-	pageSize := req.PageSize
-	if pageSize == 0 {
-		pageSize = 20
-	}
-	pageNumber := req.PageNumber
-	if pageNumber == 0 {
-		pageNumber = 1
-	}
+	pageSize := utils.NormalizePageSize(int64(req.PageSize))
+	pageNumber := utils.NormalizePageNumber(int64(req.PageNumber))
 
 	var total int64
 	if err := s.queryTasks(ctx, req).Count(&total).Error; err != nil {
@@ -172,8 +176,8 @@ func (s *service) QueryTask(ctx context.Context, req *task.QueryTaskRequest) (*t
 
 	var records []TaskModel
 	err := s.queryTasks(ctx, req).
-		Order("start_at DESC").
-		Offset(int((pageNumber - 1) * pageSize)).
+		Order("start_at DESC, id DESC").
+		Offset(int(utils.PageOffset(pageNumber, pageSize))).
 		Limit(int(pageSize)).
 		Find(&records).Error
 	if err != nil {

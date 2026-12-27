@@ -25,6 +25,8 @@ func (s *service) Put(ctx context.Context, res *resource.Resource) (*resource.Re
 	if err != nil {
 		return nil, exception.NewInternalServerError("save resource error, %s", err)
 	}
+	// 提交后再次失效, 避免提交前并发读到旧数据并回填缓存
+	store.InvalidateQueryCache()
 	return res, nil
 }
 
@@ -43,6 +45,7 @@ func (s *service) Delete(ctx context.Context, req *resource.DeleteRequest) (*res
 	if err != nil {
 		return nil, exception.NewInternalServerError("delete resource error, %s", err)
 	}
+	store.InvalidateQueryCache()
 
 	resp := &resource.DeleteResponse{
 		DeleteRecords: []*resource.DeleteRecord{},

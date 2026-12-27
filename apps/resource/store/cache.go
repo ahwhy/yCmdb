@@ -226,8 +226,8 @@ func cachePut(key string, version uint64, val interface{}) {
 	if !c.enabled || c.version != version {
 		return
 	}
-	if len(c.data) >= c.maxEntries {
-		// 条目达到上限时整体清空, 实现简单且避免复杂的淘汰策略
+	if _, exists := c.data[key]; !exists && len(c.data) >= c.maxEntries {
+		// 新条目达到上限时整体清空, 实现简单且避免复杂的淘汰策略; 更新已有 key 不触发清空
 		c.data = make(map[string]cacheEntry)
 	}
 	c.data[key] = cacheEntry{value: val, expiresAt: c.now().Add(c.ttl)}

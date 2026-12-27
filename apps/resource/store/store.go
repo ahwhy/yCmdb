@@ -72,7 +72,8 @@ func SaveResource(tx *gorm.DB, res *resource.Resource) error {
 		}
 	}
 
-	// 写入成功后失效查询缓存
+	// 事务内先失效一次, 保证事务未提交期间的失败回滚也不会留下旧缓存;
+	// 调用方在事务提交后会再次调用 InvalidateQueryCache, 关闭"并发读在提交前把旧数据回填进新版本缓存"的窗口。
 	InvalidateQueryCache()
 	return nil
 }
@@ -306,14 +307,9 @@ func searchDB(db *gorm.DB, req *resource.SearchRequest) (*resource.ResourceSet, 
 		Id string `gorm:"column:id"`
 	}
 	var rows []idRow
+	// PageSizeValue/PageOffset 已做默认值、上限与溢出保护
 	pageSize := req.PageSizeValue()
-	if pageSize <= 0 {
-		pageSize = 20
-	}
 	offset := req.PageOffset()
-	if offset < 0 {
-		offset = 0
-	}
 	query := ApplyFilters(db, req).
 		Select("m.id AS id").
 		Order("m.create_at DESC, m.id DESC").

@@ -42,6 +42,16 @@ func TestHealthHandler(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "connection refused") {
 		t.Fatalf("health check should not expose internal error details: %s", rec.Body.String())
 	}
+
+	// 只允许 GET/HEAD
+	rec = httptest.NewRecorder()
+	okHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/healthz", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /healthz status = %d, want 405", rec.Code)
+	}
+	if rec.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatalf("Allow header = %q", rec.Header().Get("Allow"))
+	}
 }
 
 func TestHTTPHandlerRoutes(t *testing.T) {
@@ -158,5 +168,34 @@ func TestObservabilityFilter(t *testing.T) {
 	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/obs/ping", nil))
 	if rec.Header().Get("X-Request-Id") == "" {
 		t.Fatalf("expected generated X-Request-Id")
+	}
+}
+
+func TestObservabilityFilterUnmatchedRoute(t *testing.T) {
+	c := restful.NewContainer()
+	c.Filter(NewObservabilityFilter())
+	ws := new(restful.WebService)
+	ws.Path("/obs-unmatched").Produces(restful.MIME_JSON)
+	ws.Route(ws.GET("/ping").To(func(req *restful.Request, resp *restful.Response) {
+		_ = resp.WriteEntity(map[string]string{"ok": "true"})
+	}))
+	c.Add(ws)
+	// 与 apps.LoadRESTfulApp 一致: 根路径兜底, 让未匹配请求也进入容器过滤器
+	fallback := new(restful.WebService)
+	fallback.Path("/")
+	c.Add(fallback)
+
+	h := newHTTPHandler(c, func(ctx context.Context) error { return nil }, nil)
+
+	before := testutil.ToFloat64(metrics.HTTPRequestsTotal.WithLabelValues("GET", unmatchedRoute, "404"))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/no-such-path/scan-12345", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
+	}
+	after := testutil.ToFloat64(metrics.HTTPRequestsTotal.WithLabelValues("GET", unmatchedRoute, "404"))
+	if after != before+1 {
+		t.Fatalf("unmatched route metric = %v, want %v", after, before+1)
 	}
 }
