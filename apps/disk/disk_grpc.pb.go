@@ -20,6 +20,8 @@ const _ = grpc.SupportPackageIsVersion7
 type ServiceClient interface {
 	SaveDisk(ctx context.Context, in *Disk, opts ...grpc.CallOption) (*Disk, error)
 	QueryDisk(ctx context.Context, in *QueryDiskRequest, opts ...grpc.CallOption) (*DiskSet, error)
+	DescribeDisk(ctx context.Context, in *DescribeDiskRequest, opts ...grpc.CallOption) (*Disk, error)
+	DeleteDisk(ctx context.Context, in *DeleteDiskRequest, opts ...grpc.CallOption) (*Disk, error)
 }
 
 type serviceClient struct {
@@ -48,12 +50,32 @@ func (c *serviceClient) QueryDisk(ctx context.Context, in *QueryDiskRequest, opt
 	return out, nil
 }
 
+func (c *serviceClient) DescribeDisk(ctx context.Context, in *DescribeDiskRequest, opts ...grpc.CallOption) (*Disk, error) {
+	out := new(Disk)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.disk.Service/DescribeDisk", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serviceClient) DeleteDisk(ctx context.Context, in *DeleteDiskRequest, opts ...grpc.CallOption) (*Disk, error) {
+	out := new(Disk)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.disk.Service/DeleteDisk", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ServiceServer is the server API for Service service.
 // All implementations must embed UnimplementedServiceServer
 // for forward compatibility
 type ServiceServer interface {
 	SaveDisk(context.Context, *Disk) (*Disk, error)
 	QueryDisk(context.Context, *QueryDiskRequest) (*DiskSet, error)
+	DescribeDisk(context.Context, *DescribeDiskRequest) (*Disk, error)
+	DeleteDisk(context.Context, *DeleteDiskRequest) (*Disk, error)
 	mustEmbedUnimplementedServiceServer()
 }
 
@@ -66,6 +88,12 @@ func (UnimplementedServiceServer) SaveDisk(context.Context, *Disk) (*Disk, error
 }
 func (UnimplementedServiceServer) QueryDisk(context.Context, *QueryDiskRequest) (*DiskSet, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryDisk not implemented")
+}
+func (UnimplementedServiceServer) DescribeDisk(context.Context, *DescribeDiskRequest) (*Disk, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DescribeDisk not implemented")
+}
+func (UnimplementedServiceServer) DeleteDisk(context.Context, *DeleteDiskRequest) (*Disk, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteDisk not implemented")
 }
 func (UnimplementedServiceServer) mustEmbedUnimplementedServiceServer() {}
 
@@ -116,6 +144,42 @@ func _Service_QueryDisk_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Service_DescribeDisk_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeDiskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DescribeDisk(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.disk.Service/DescribeDisk",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DescribeDisk(ctx, req.(*DescribeDiskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Service_DeleteDisk_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteDiskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DeleteDisk(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.disk.Service/DeleteDisk",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DeleteDisk(ctx, req.(*DeleteDiskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Service_ServiceDesc is the grpc.ServiceDesc for Service service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -130,6 +194,14 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QueryDisk",
 			Handler:    _Service_QueryDisk_Handler,
+		},
+		{
+			MethodName: "DescribeDisk",
+			Handler:    _Service_DescribeDisk_Handler,
+		},
+		{
+			MethodName: "DeleteDisk",
+			Handler:    _Service_DeleteDisk_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

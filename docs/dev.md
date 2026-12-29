@@ -21,7 +21,7 @@ mysql -h127.0.0.1 -uroot -proot123456 cmdb < docs/schema/tables.sql
 ```
 
 > 若之前已按旧版 `tables.sql` 建过表，需要重新导入或手动补齐缺失列并把时间字段改为 `bigint(13)`。
-> 本次新增的 `resource_meta` 审计字段可用以下 SQL 增量升级：
+> `resource_meta` 审计字段可用以下 SQL 增量升级：
 >
 > ```sql
 > ALTER TABLE resource_meta
@@ -29,6 +29,8 @@ mysql -h127.0.0.1 -uroot -proot123456 cmdb < docs/schema/tables.sql
 >   ADD COLUMN create_by varchar(64) NOT NULL DEFAULT '' COMMENT '创建人' AFTER update_at,
 >   ADD COLUMN update_by varchar(64) NOT NULL DEFAULT '' COMMENT '更新人' AFTER create_by;
 > ```
+>
+> 本次新增的 `resource_disk`、`resource_domain`、`resource_eip`、`resource_oss`、`resource_slb` 描述表请直接执行 `docs/schema/tables.sql` 中对应的 `CREATE TABLE` 语句，或重新导入整份建表脚本。
 
 ## 2. 本地配置
 
@@ -114,10 +116,17 @@ make run CONF=etc/cmdb-api.local.toml
 | | | `GET /credential_types` | 凭证类型枚举（下拉框字典） | Token |
 | task | `/yCmdb/api/v1/task` | `POST /tasks`、`GET /tasks`、`GET /tasks/{id}`、`GET /tasks/{id}/records` | 资源同步任务（创建后异步执行，用 records 查看逐条结果）；并发已满且排队超时返回 `429`；请求可传 `timeout`(秒) 覆盖默认超时；`GET /tasks` 支持 `page_size/page_number/keywords/resource_type` | Token + RBAC |
 | rds | `/yCmdb/api/v1/rds` | `POST /rds`、`GET /rds` | RDS 实例保存（`resource` + `describe`）与查询；`GET /rds` 支持 `page_size/page_number/keywords/vendor` | Token + RBAC |
+| disk | `/yCmdb/api/v1/disk` | `POST /disks`、`GET /disks`、`GET /disks/{id}`、`DELETE /disks/{id}` | 云盘管理（`resource` + `describe`）；列表支持 `page_size/page_number/keywords/vendor`；删除为资源软删除并删除 `resource_disk` 记录 | Token + RBAC |
+| domain | `/yCmdb/api/v1/domain` | `POST /domains`、`GET /domains`、`GET /domains/{id}`、`DELETE /domains/{id}` | 域名管理（`resource` + `describe` + `records`）；解析记录以 JSON 存储于 `resource_domain.records` | Token + RBAC |
+| eip | `/yCmdb/api/v1/eip` | `POST /eips`、`GET /eips`、`GET /eips/{id}`、`DELETE /eips/{id}` | 弹性公网 IP 管理（`resource` + `describe`） | Token + RBAC |
+| oss | `/yCmdb/api/v1/oss` | `POST /oss`、`GET /oss`、`GET /oss/{id}`、`DELETE /oss/{id}` | 对象存储 Bucket 管理（`resource` + `describe`，`describe` 含 `acl/storage_class/endpoint/versioning_enabled/extra`） | Token + RBAC |
+| slb | `/yCmdb/api/v1/slb` | `POST /slbs`、`GET /slbs`、`GET /slbs/{id}`、`DELETE /slbs/{id}` | 负载均衡管理（`resource` + `describe`） | Token + RBAC |
 | bill | `/yCmdb/api/v1/bill` | `GET /bills`、`POST /bills/confirm`、`DELETE /bills?task_id=` | 账单查询 / 确认聚合 / 按任务删除 | Token + RBAC |
 
 账单查询参数：`month=YYYY-MM`、`vendor`（`ALIYUN/TENCENT/HUAWEI/VSPHERE/AMAZON`，大小写不敏感；`ALIYUN` 通过 proto3 `optional` 字段可正常过滤）、`domain`、`namespace`、`env`、`account_id`、`region_code`、`product_code`、`instance_id`、`tags=key=value[,key=value]`、`page_size`、`page_number`。
 主机查询参数：`page_size`、`page_number`、`keywords`、`vendor`（非法值返回 `400`）。
+RDS/云盘/域名/EIP/OSS/SLB 查询参数：`page_size`、`page_number`、`keywords`、`vendor`（非法值返回 `400`）。
+资源检索 `with_tags`：默认 `false`，响应中裁剪资源标签（`spec.tags` 为空）；传 `with_tags=true` 时返回完整标签。标签过滤条件（`tag=...`）始终生效，不受 `with_tags` 影响。各业务模块（host/rds/disk/domain/eip/oss/slb）的列表接口内部固定返回标签。
 任务查询参数：`page_size`、`page_number`、`keywords`、`resource_type`（如 `HOST`/`RDS`/`BILL`，非法值返回 `400`；`HOST=0` 借助 proto3 `optional` 可正常过滤；与 `keywords` 为 AND 组合过滤）。
 Prometheus 服务发现标签：资源标签 key 为 `prometheus.io/<name>/enabled`（值 `true` 开启采集），可选 `prometheus.io/<name>/port`、`prometheus.io/<name>/path`；未配置端口时 HOST 默认 `9100`、RDS 默认 `6221`。检索接口用 `.*` 通配 `<name>`（转换为 SQL `LIKE %`）。
 `POST /bills/confirm` 请求体为 `{"task_id":"..."}`；`SyncBill` 仅由 task 模块内部通过 gRPC 调用，不暴露 HTTP 接口。
@@ -153,7 +162,8 @@ curl http://127.0.0.1:8050/apidocs.json
   - `cache_backend = "redis"`：多实例共享缓存（go-redis），key 带 `[resource.redis].prefix` 与 TTL；失效通过 `INCR <prefix>version` 提升全局版本号，所有实例立即生效（旧 key 靠 TTL 自然过期）。启动时 Redis 不可达会打印告警并降级为关闭缓存（服务仍可启动）；运行期读写失败按未命中/忽略处理，日志限频。
 - **审计字段**（`resource_meta`）：`create_at`/`create_by` 仅首次插入写入，之后更新保持不变；`update_at`/`update_by` 每次保存更新；`detete_at`/`detete_by` 记录软删除时间与操作人。操作人来源：REST 接口取 mcenter token 的 `username`，同步任务记为 `task:<task_id>`，其余默认 `system`。`resource.Meta` proto 已包含 `update_at/create_by/update_by`，接口响应会返回这三个字段。
 - **软删除**：`DeleteResources` 只更新 `resource_meta.detete_at/detete_by`，`resource_spec/cost/status/tag` 保留用于审计与恢复；`Search`/`LoadResources` 自动过滤 `detete_at != 0` 的记录。对同一 `id` 再次 `SaveResource` 会自动恢复（清空删除标记）。
-- **统一资源模型**：host/rds 等模块直接使用 `resource.Resource`（Meta/Spec/Cost/Status），旧的 `resource.Base/Information` 与 `legacy.go` 桥接已移除；枚举统一使用新版 `resource.VENDOR_*` / `resource.TYPE_*` / `resource.PAY_MODE_*`，HTTP/JSON 输入同时兼容枚举名（如 `TENCENT`、`HOST`）与数值字符串。
+- **统一资源模型**：host/rds/disk/domain/eip/oss/slb 等模块直接使用 `resource.Resource`（Meta/Spec/Cost/Status），旧的 `resource.Base/Information` 与 `legacy.go` 桥接已移除；枚举统一使用新版 `resource.VENDOR_*` / `resource.TYPE_*` / `resource.PAY_MODE_*`，HTTP/JSON 输入同时兼容枚举名（如 `TENCENT`、`HOST`）与数值字符串。
+- **标签裁剪**：`Search` 在 `with_tags=false`（默认）时会裁掉返回资源的 `spec.tags`，缓存 key 包含完整 `SearchRequest`（含 `with_tags`），因此带标签与不带标签的查询缓存互不干扰；Prometheus 服务发现会强制 `with_tags=true`。
 
 ## 4. 测试
 
@@ -172,17 +182,19 @@ go test -count=1 -run IT ./apps/...
 make test-it CMDB_IT_DSN="$CMDB_IT_DSN"
 ```
 
-覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、Prometheus 通配标签检索、资源缓存失效/审计字段/软删除与恢复、多实例共享缓存失效（`cache_shared_test.go`）与 Redis 后端校验（`cache_redis_test.go`，无需真实 Redis）、host/rds 生命周期（`PUT`/`PATCH`/软删除、关键字+厂商过滤）、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测、`resource_type` 参数解析、与 `keywords` 组合过滤）、账单同步/确认/查询/删除（含 `vendor=ALIYUN` 过滤），资源检索/主机/RDS 的 REST 接口与 Prometheus 发现（`apps/resource/api/resource_test.go`、`apps/resource/discovery_test.go`），以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
+覆盖范围：资源五表(meta/spec/cost/status/tag)存取与检索、`with_tags` 标签裁剪、Prometheus 通配标签检索、资源缓存失效/审计字段/软删除与恢复、多实例共享缓存失效（`cache_shared_test.go`）与 Redis 后端校验（`cache_redis_test.go`，无需真实 Redis）、host/rds 生命周期（`PUT`/`PATCH`/软删除、关键字+厂商过滤）、disk/domain/eip/oss/slb 生命周期（保存/查询/详情/删除、描述表字段与关键字+厂商过滤，含 domain 解析记录 JSON 持久化）、secret 加密落库与脱敏查询、task 与 task_record（含并发限流器单测、`resource_type` 参数解析、与 `keywords` 组合过滤）、账单同步/确认/查询/删除（含 `vendor=ALIYUN` 过滤），资源检索/主机/RDS/新资源模块的 REST 接口与 Prometheus 发现（`apps/resource/api/resource_test.go`、`apps/resource/discovery_test.go`、各模块 `api/*_test.go`），以及 `/healthz`、`/metrics`、访问日志指标的单元测试。
 
 ## 5. 已知问题(后续处理)
 
 - 认证依赖 mcenter；本地没有 mcenter 时只能通过单测/集成测试验证核心逻辑。
 - `[mcenter]` 未配置时服务启动会打印 registry 失败日志，但不影响本地进程运行。
-- host/secret/task/rds/bill 接口开启了 RBAC（`Permission`）：非超级管理员需要在 mcenter 中为其角色授予对应 endpoint 权限，否则返回 403；`resource/search`、`resource/discovery/prometheus`、`secret/credential_types` 仅校验 Token。
+- host/secret/task/rds/disk/domain/eip/oss/slb/bill 接口开启了 RBAC（`Permission`）：非超级管理员需要在 mcenter 中为其角色授予对应 endpoint 权限，否则返回 403；`resource/search`、`resource/discovery/prometheus`、`secret/credential_types` 仅校验 Token。
 - `GET /resource/discovery/prometheus` 现在也要求携带 Token（原实现未开启认证），Prometheus 抓取需配置 `authorization.credentials`。
 - `/metrics` 与 `/healthz` 不经过 mcenter 鉴权，生产环境需通过反向代理/防火墙限制 `/metrics` 仅监控系统可访问。
 - `/healthz` 每次探测会执行一次 DB ping；数据库故障期间配合探针重试可能每次等待最长 5s(首次建连) / 2s(ping 超时)，需合理设置探针超时时间。
 - 软删除数据默认不物理清理，长期运行需要定期归档/清理已删除的 `resource_meta` 及其子表数据（后续可加清理任务）。
 - Redis 共享缓存失效通过版本号 key 实现，被淘汰的旧 key 不会立即删除，依赖 TTL 自然过期；`cache_ttl_second` 不宜设置过大。
-- host/rds 的 HTTP 请求体中 `resource` 需按 `meta/spec/cost/status` 结构化传入（响应为扁平序列化），两者形态不对称，客户端对接时注意区分。
+- host/rds/disk/domain/eip/oss/slb 的 HTTP 请求体中 `resource` 需按 `meta/spec/cost/status` 结构化传入（响应为扁平序列化），两者形态不对称，客户端对接时注意区分。
+- disk/domain/eip/oss/slb 已完成模块接口、描述表与存储，但云厂商 SDK 同步适配暂未接入（`CreateTask` 仍只接受 `HOST`/`RDS`/`BILL`），目前需通过 REST/gRPC 直接写入资源。
 - `make gen` 依赖本地 `protoc` 与 Go 插件；无 protoc 环境可使用仓库外自建的 protocompile 生成工具（见上文相关说明）。
+- `apps/domain` 的 proto 文件为 `domain_resource.proto`（避免与 mcenter 的 `apps/domain/pb/domain.proto` 全局冲突），后续新增 proto 时注意文件路径不要与依赖模块重名。

@@ -338,6 +338,10 @@ func searchDB(db *gorm.DB, req *resource.SearchRequest) (*resource.ResourceSet, 
 		return nil, err
 	}
 	for i := range resources {
+		// with_tags 为 false 时裁剪资源标签, 避免列表响应携带大量标签
+		if !req.WithTags && resources[i].Spec != nil {
+			resources[i].Spec.Tags = nil
+		}
 		set.Add(resources[i])
 	}
 	return set, nil

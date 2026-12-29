@@ -20,6 +20,8 @@ const _ = grpc.SupportPackageIsVersion7
 type ServiceClient interface {
 	SaveEIP(ctx context.Context, in *EIP, opts ...grpc.CallOption) (*EIP, error)
 	QueryEIP(ctx context.Context, in *QueryEIPRequest, opts ...grpc.CallOption) (*EIPSet, error)
+	DescribeEIP(ctx context.Context, in *DescribeEIPRequest, opts ...grpc.CallOption) (*EIP, error)
+	DeleteEIP(ctx context.Context, in *DeleteEIPRequest, opts ...grpc.CallOption) (*EIP, error)
 }
 
 type serviceClient struct {
@@ -48,12 +50,32 @@ func (c *serviceClient) QueryEIP(ctx context.Context, in *QueryEIPRequest, opts 
 	return out, nil
 }
 
+func (c *serviceClient) DescribeEIP(ctx context.Context, in *DescribeEIPRequest, opts ...grpc.CallOption) (*EIP, error) {
+	out := new(EIP)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.eip.Service/DescribeEIP", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serviceClient) DeleteEIP(ctx context.Context, in *DeleteEIPRequest, opts ...grpc.CallOption) (*EIP, error) {
+	out := new(EIP)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.eip.Service/DeleteEIP", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ServiceServer is the server API for Service service.
 // All implementations must embed UnimplementedServiceServer
 // for forward compatibility
 type ServiceServer interface {
 	SaveEIP(context.Context, *EIP) (*EIP, error)
 	QueryEIP(context.Context, *QueryEIPRequest) (*EIPSet, error)
+	DescribeEIP(context.Context, *DescribeEIPRequest) (*EIP, error)
+	DeleteEIP(context.Context, *DeleteEIPRequest) (*EIP, error)
 	mustEmbedUnimplementedServiceServer()
 }
 
@@ -66,6 +88,12 @@ func (UnimplementedServiceServer) SaveEIP(context.Context, *EIP) (*EIP, error) {
 }
 func (UnimplementedServiceServer) QueryEIP(context.Context, *QueryEIPRequest) (*EIPSet, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryEIP not implemented")
+}
+func (UnimplementedServiceServer) DescribeEIP(context.Context, *DescribeEIPRequest) (*EIP, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DescribeEIP not implemented")
+}
+func (UnimplementedServiceServer) DeleteEIP(context.Context, *DeleteEIPRequest) (*EIP, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteEIP not implemented")
 }
 func (UnimplementedServiceServer) mustEmbedUnimplementedServiceServer() {}
 
@@ -116,6 +144,42 @@ func _Service_QueryEIP_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Service_DescribeEIP_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeEIPRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DescribeEIP(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.eip.Service/DescribeEIP",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DescribeEIP(ctx, req.(*DescribeEIPRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Service_DeleteEIP_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteEIPRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DeleteEIP(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.eip.Service/DeleteEIP",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DeleteEIP(ctx, req.(*DeleteEIPRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Service_ServiceDesc is the grpc.ServiceDesc for Service service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -130,6 +194,14 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QueryEIP",
 			Handler:    _Service_QueryEIP_Handler,
+		},
+		{
+			MethodName: "DescribeEIP",
+			Handler:    _Service_DescribeEIP_Handler,
+		},
+		{
+			MethodName: "DeleteEIP",
+			Handler:    _Service_DeleteEIP_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

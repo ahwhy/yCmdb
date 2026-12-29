@@ -9,19 +9,36 @@ import "github.com/infraboard/mcube/pb/page/page.proto";
 service Service {
     rpc SaveOSS(OSS) returns(OSS) {}
     rpc QueryOSS(QueryOSSRequest) returns(OSSSet) {}
+    rpc DescribeOSS(DescribeOSSRequest) returns(OSS) {}
+    rpc DeleteOSS(DeleteOSSRequest) returns(OSS) {}
 }
 
 message OSS {
-    // 资源元数据
-    // @gotags: json:"base"
+    // 资源信息(复用统一资源模型)
+    // @gotags: json:"resource"
     ahwhy.yCmdb.resource.Resource resource = 1;
     reserved 2;
-    // Oss详细信息
+    // OSS 描述信息
     // @gotags: json:"describe"
     Describe describe = 3;
 }
 
 message Describe {
+    // 访问权限(ACL): private/public-read/public-read-write
+    // @gotags: json:"acl"
+    string acl = 1;
+    // 存储类型: Standard/IA/Archive 等
+    // @gotags: json:"storage_class"
+    string storage_class = 2;
+    // 访问域名(Endpoint)
+    // @gotags: json:"endpoint"
+    string endpoint = 3;
+    // 是否开启版本控制
+    // @gotags: json:"versioning_enabled"
+    bool versioning_enabled = 4;
+    // 额外的无法通用的一些属性
+    // @gotags: json:"extra"
+    map<string, string> extra = 5;
 }
 
 message OSSSet {
@@ -37,4 +54,22 @@ message QueryOSSRequest {
     // 分页参数
     // @gotags: json:"page"
     infraboard.mcube.page.PageRequest page = 1;
+    // 厂商过滤, 可选; 未传时不过滤
+    // @gotags: json:"vendor"
+    optional ahwhy.yCmdb.resource.VENDOR vendor = 2;
+    // 关键字参数, 匹配资源名称/ID/公网私网 IP
+    // @gotags: json:"keywords"
+    string keywords = 3;
+}
+
+message DescribeOSSRequest {
+    // OSS资源ID
+    // @gotags: json:"id"
+    string id = 1;
+}
+
+message DeleteOSSRequest {
+    // OSS资源ID
+    // @gotags: json:"id"
+    string id = 1;
 }

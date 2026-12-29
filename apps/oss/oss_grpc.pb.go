@@ -20,6 +20,8 @@ const _ = grpc.SupportPackageIsVersion7
 type ServiceClient interface {
 	SaveOSS(ctx context.Context, in *OSS, opts ...grpc.CallOption) (*OSS, error)
 	QueryOSS(ctx context.Context, in *QueryOSSRequest, opts ...grpc.CallOption) (*OSSSet, error)
+	DescribeOSS(ctx context.Context, in *DescribeOSSRequest, opts ...grpc.CallOption) (*OSS, error)
+	DeleteOSS(ctx context.Context, in *DeleteOSSRequest, opts ...grpc.CallOption) (*OSS, error)
 }
 
 type serviceClient struct {
@@ -48,12 +50,32 @@ func (c *serviceClient) QueryOSS(ctx context.Context, in *QueryOSSRequest, opts 
 	return out, nil
 }
 
+func (c *serviceClient) DescribeOSS(ctx context.Context, in *DescribeOSSRequest, opts ...grpc.CallOption) (*OSS, error) {
+	out := new(OSS)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.oss.Service/DescribeOSS", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serviceClient) DeleteOSS(ctx context.Context, in *DeleteOSSRequest, opts ...grpc.CallOption) (*OSS, error) {
+	out := new(OSS)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.oss.Service/DeleteOSS", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ServiceServer is the server API for Service service.
 // All implementations must embed UnimplementedServiceServer
 // for forward compatibility
 type ServiceServer interface {
 	SaveOSS(context.Context, *OSS) (*OSS, error)
 	QueryOSS(context.Context, *QueryOSSRequest) (*OSSSet, error)
+	DescribeOSS(context.Context, *DescribeOSSRequest) (*OSS, error)
+	DeleteOSS(context.Context, *DeleteOSSRequest) (*OSS, error)
 	mustEmbedUnimplementedServiceServer()
 }
 
@@ -66,6 +88,12 @@ func (UnimplementedServiceServer) SaveOSS(context.Context, *OSS) (*OSS, error) {
 }
 func (UnimplementedServiceServer) QueryOSS(context.Context, *QueryOSSRequest) (*OSSSet, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryOSS not implemented")
+}
+func (UnimplementedServiceServer) DescribeOSS(context.Context, *DescribeOSSRequest) (*OSS, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DescribeOSS not implemented")
+}
+func (UnimplementedServiceServer) DeleteOSS(context.Context, *DeleteOSSRequest) (*OSS, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteOSS not implemented")
 }
 func (UnimplementedServiceServer) mustEmbedUnimplementedServiceServer() {}
 
@@ -116,6 +144,42 @@ func _Service_QueryOSS_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Service_DescribeOSS_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeOSSRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DescribeOSS(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.oss.Service/DescribeOSS",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DescribeOSS(ctx, req.(*DescribeOSSRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Service_DeleteOSS_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteOSSRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DeleteOSS(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.oss.Service/DeleteOSS",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DeleteOSS(ctx, req.(*DeleteOSSRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Service_ServiceDesc is the grpc.ServiceDesc for Service service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -130,6 +194,14 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QueryOSS",
 			Handler:    _Service_QueryOSS_Handler,
+		},
+		{
+			MethodName: "DescribeOSS",
+			Handler:    _Service_DescribeOSS_Handler,
+		},
+		{
+			MethodName: "DeleteOSS",
+			Handler:    _Service_DeleteOSS_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

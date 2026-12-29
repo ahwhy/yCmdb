@@ -9,11 +9,17 @@ import "github.com/infraboard/mcube/pb/page/page.proto";
 service Service {
     rpc SaveDisk(Disk) returns(Disk) {}
     rpc QueryDisk(QueryDiskRequest) returns(DiskSet) {}
+    rpc DescribeDisk(DescribeDiskRequest) returns(Disk) {}
+    rpc DeleteDisk(DeleteDiskRequest) returns(Disk) {}
 }
 
 message Disk {
+    // 资源信息(复用统一资源模型)
+    // @gotags: json:"resource"
     ahwhy.yCmdb.resource.Resource resource = 1;
     reserved 2;
+    // 云盘描述信息
+    // @gotags: json:"describe"
     Describe describe = 3;
 }
 
@@ -63,4 +69,22 @@ message QueryDiskRequest {
     // 分页参数
     // @gotags: json:"page"
     infraboard.mcube.page.PageRequest page = 1;
+    // 厂商过滤, 可选; 未传时不过滤
+    // @gotags: json:"vendor"
+    optional ahwhy.yCmdb.resource.VENDOR vendor = 2;
+    // 关键字参数, 匹配资源名称/ID/公网私网 IP
+    // @gotags: json:"keywords"
+    string keywords = 3;
+}
+
+message DescribeDiskRequest {
+    // 云盘资源ID
+    // @gotags: json:"id"
+    string id = 1;
+}
+
+message DeleteDiskRequest {
+    // 云盘资源ID
+    // @gotags: json:"id"
+    string id = 1;
 }

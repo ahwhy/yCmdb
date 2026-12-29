@@ -76,6 +76,51 @@ var wantApps = []wantApp{
 		},
 	},
 	{
+		name: "disk",
+		routes: []wantRoute{
+			{"POST", "/disks", "disk", "create", true, true},
+			{"GET", "/disks", "disk", "list", true, true},
+			{"GET", "/disks/{id}", "disk", "get", true, true},
+			{"DELETE", "/disks/{id}", "disk", "delete", true, true},
+		},
+	},
+	{
+		name: "domain",
+		routes: []wantRoute{
+			{"POST", "/domains", "domain", "create", true, true},
+			{"GET", "/domains", "domain", "list", true, true},
+			{"GET", "/domains/{id}", "domain", "get", true, true},
+			{"DELETE", "/domains/{id}", "domain", "delete", true, true},
+		},
+	},
+	{
+		name: "eip",
+		routes: []wantRoute{
+			{"POST", "/eips", "eip", "create", true, true},
+			{"GET", "/eips", "eip", "list", true, true},
+			{"GET", "/eips/{id}", "eip", "get", true, true},
+			{"DELETE", "/eips/{id}", "eip", "delete", true, true},
+		},
+	},
+	{
+		name: "oss",
+		routes: []wantRoute{
+			{"POST", "/oss", "oss", "create", true, true},
+			{"GET", "/oss", "oss", "list", true, true},
+			{"GET", "/oss/{id}", "oss", "get", true, true},
+			{"DELETE", "/oss/{id}", "oss", "delete", true, true},
+		},
+	},
+	{
+		name: "slb",
+		routes: []wantRoute{
+			{"POST", "/slbs", "slb", "create", true, true},
+			{"GET", "/slbs", "slb", "list", true, true},
+			{"GET", "/slbs/{id}", "slb", "get", true, true},
+			{"DELETE", "/slbs/{id}", "slb", "delete", true, true},
+		},
+	},
+	{
 		name: "bill",
 		routes: []wantRoute{
 			{"GET", "/bills", "bill", "list", true, true},

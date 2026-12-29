@@ -20,6 +20,8 @@ const _ = grpc.SupportPackageIsVersion7
 type ServiceClient interface {
 	SaveSLB(ctx context.Context, in *SLB, opts ...grpc.CallOption) (*SLB, error)
 	QuerySLB(ctx context.Context, in *QuerySLBRequest, opts ...grpc.CallOption) (*SLBSet, error)
+	DescribeSLB(ctx context.Context, in *DescribeSLBRequest, opts ...grpc.CallOption) (*SLB, error)
+	DeleteSLB(ctx context.Context, in *DeleteSLBRequest, opts ...grpc.CallOption) (*SLB, error)
 }
 
 type serviceClient struct {
@@ -48,12 +50,32 @@ func (c *serviceClient) QuerySLB(ctx context.Context, in *QuerySLBRequest, opts 
 	return out, nil
 }
 
+func (c *serviceClient) DescribeSLB(ctx context.Context, in *DescribeSLBRequest, opts ...grpc.CallOption) (*SLB, error) {
+	out := new(SLB)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.slb.Service/DescribeSLB", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serviceClient) DeleteSLB(ctx context.Context, in *DeleteSLBRequest, opts ...grpc.CallOption) (*SLB, error) {
+	out := new(SLB)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.slb.Service/DeleteSLB", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ServiceServer is the server API for Service service.
 // All implementations must embed UnimplementedServiceServer
 // for forward compatibility
 type ServiceServer interface {
 	SaveSLB(context.Context, *SLB) (*SLB, error)
 	QuerySLB(context.Context, *QuerySLBRequest) (*SLBSet, error)
+	DescribeSLB(context.Context, *DescribeSLBRequest) (*SLB, error)
+	DeleteSLB(context.Context, *DeleteSLBRequest) (*SLB, error)
 	mustEmbedUnimplementedServiceServer()
 }
 
@@ -66,6 +88,12 @@ func (UnimplementedServiceServer) SaveSLB(context.Context, *SLB) (*SLB, error) {
 }
 func (UnimplementedServiceServer) QuerySLB(context.Context, *QuerySLBRequest) (*SLBSet, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QuerySLB not implemented")
+}
+func (UnimplementedServiceServer) DescribeSLB(context.Context, *DescribeSLBRequest) (*SLB, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DescribeSLB not implemented")
+}
+func (UnimplementedServiceServer) DeleteSLB(context.Context, *DeleteSLBRequest) (*SLB, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteSLB not implemented")
 }
 func (UnimplementedServiceServer) mustEmbedUnimplementedServiceServer() {}
 
@@ -116,6 +144,42 @@ func _Service_QuerySLB_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Service_DescribeSLB_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeSLBRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DescribeSLB(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.slb.Service/DescribeSLB",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DescribeSLB(ctx, req.(*DescribeSLBRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Service_DeleteSLB_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSLBRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DeleteSLB(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.slb.Service/DeleteSLB",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DeleteSLB(ctx, req.(*DeleteSLBRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Service_ServiceDesc is the grpc.ServiceDesc for Service service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -130,6 +194,14 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QuerySLB",
 			Handler:    _Service_QuerySLB_Handler,
+		},
+		{
+			MethodName: "DescribeSLB",
+			Handler:    _Service_DescribeSLB_Handler,
+		},
+		{
+			MethodName: "DeleteSLB",
+			Handler:    _Service_DeleteSLB_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

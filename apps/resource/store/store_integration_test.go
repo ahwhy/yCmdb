@@ -364,3 +364,58 @@ func TestITStorePrometheusTagWildcardSearch(t *testing.T) {
 		t.Fatalf("env tag search expect only %s, got total=%d", ids[1], set.Total)
 	}
 }
+
+func TestITStoreSearchWithTags(t *testing.T) {
+	db := openITDB(t)
+	id := "it-withtags-1"
+	cleanupResources(t, db, []string{id})
+	defer cleanupResources(t, db, []string{id})
+
+	res := sampleResource()
+	res.Meta.Id = id
+	res.Spec.Name = "it-withtags-web"
+	res.Spec.Tags = []*resource.Tag{
+		{Purpose: resource.TAG_PURPOSE_THIRDPARTY, Key: "env", Value: "prod", Weight: 1},
+		{Purpose: resource.TAG_PURPOSE_THIRDPARTY, Key: "team", Value: "platform", Weight: 2},
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error { return SaveResource(tx, res) }); err != nil {
+		t.Fatalf("save resource error: %s", err)
+	}
+
+	// 默认 with_tags=false: 过滤仍然生效, 但返回结果裁剪标签
+	req := resource.NewSearchRequest()
+	req.Keywords = "it-withtags-web"
+	req.AddTag(&resource.TagSelector{Key: "env", Opertor: "=", Values: []string{"prod"}})
+	set, err := Search(db, req)
+	if err != nil {
+		t.Fatalf("search default error: %s", err)
+	}
+	if set.Total != 1 || len(set.Items) != 1 || set.Items[0].Meta.Id != id {
+		t.Fatalf("search by tag expect %s, got total=%d items=%d", id, set.Total, len(set.Items))
+	}
+	if len(set.Items[0].Spec.Tags) != 0 {
+		t.Fatalf("with_tags=false should trim tags, got %+v", set.Items[0].Spec.Tags)
+	}
+
+	// with_tags=true: 返回完整标签, 且不应被前一次裁剪污染缓存
+	req = resource.NewSearchRequest()
+	req.Keywords = "it-withtags-web"
+	req.WithTags = true
+	set, err = Search(db, req)
+	if err != nil {
+		t.Fatalf("search with_tags error: %s", err)
+	}
+	if set.Total != 1 || len(set.Items[0].Spec.Tags) != 2 {
+		t.Fatalf("with_tags=true should keep 2 tags, got total=%d tags=%+v", set.Total, set.Items[0].Spec.Tags)
+	}
+	// 再次读取无标签请求仍然被裁剪(确认缓存之间不串)
+	req = resource.NewSearchRequest()
+	req.Keywords = "it-withtags-web"
+	set, err = Search(db, req)
+	if err != nil {
+		t.Fatalf("search default again error: %s", err)
+	}
+	if len(set.Items[0].Spec.Tags) != 0 {
+		t.Fatalf("with_tags=false cached result leaked tags: %+v", set.Items[0].Spec.Tags)
+	}
+}

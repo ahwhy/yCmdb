@@ -9,15 +9,22 @@ import "github.com/infraboard/mcube/pb/page/page.proto";
 service Service {
     rpc SaveDomain(Domain) returns(Domain) {}
     rpc QueryDomain(QueryDomainRequest) returns(DomainSet) {}
+    rpc DescribeDomain(DescribeDomainRequest) returns(Domain) {}
+    rpc DeleteDomain(DeleteDomainRequest) returns(Domain) {}
 }
 
 message Domain {
+    // 资源信息(复用统一资源模型)
+    // @gotags: json:"resource"
     ahwhy.yCmdb.resource.Resource resource = 1;
     reserved 2;
+    // 域名描述信息
+    // @gotags: json:"describe"
     Describe describe = 3;
+    // 域名解析记录
+    // @gotags: json:"records"
     RecordSet records = 4;
 }
-
 
 message Describe {
     // 域名的等级
@@ -98,4 +105,22 @@ message QueryDomainRequest {
     // 分页参数
     // @gotags: json:"page"
     infraboard.mcube.page.PageRequest page = 1;
+    // 厂商过滤, 可选; 未传时不过滤
+    // @gotags: json:"vendor"
+    optional ahwhy.yCmdb.resource.VENDOR vendor = 2;
+    // 关键字参数, 匹配资源名称/ID/公网私网 IP
+    // @gotags: json:"keywords"
+    string keywords = 3;
+}
+
+message DescribeDomainRequest {
+    // 域名资源ID
+    // @gotags: json:"id"
+    string id = 1;
+}
+
+message DeleteDomainRequest {
+    // 域名资源ID
+    // @gotags: json:"id"
+    string id = 1;
 }

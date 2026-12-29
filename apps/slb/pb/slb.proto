@@ -9,11 +9,17 @@ import "github.com/infraboard/mcube/pb/page/page.proto";
 service Service {
     rpc SaveSLB(SLB) returns(SLB) {}
     rpc QuerySLB(QuerySLBRequest) returns(SLBSet) {}
+    rpc DescribeSLB(DescribeSLBRequest) returns(SLB) {}
+    rpc DeleteSLB(DeleteSLBRequest) returns(SLB) {}
 }
 
 message SLB {
+    // 资源信息(复用统一资源模型)
+    // @gotags: json:"resource"
     ahwhy.yCmdb.resource.Resource resource = 1;
     reserved 2;
+    // 负载均衡描述信息
+    // @gotags: json:"describe"
     Describe describe = 3;
 }
 
@@ -45,4 +51,22 @@ message QuerySLBRequest {
     // 分页参数
     // @gotags: json:"page"
     infraboard.mcube.page.PageRequest page = 1;
+    // 厂商过滤, 可选; 未传时不过滤
+    // @gotags: json:"vendor"
+    optional ahwhy.yCmdb.resource.VENDOR vendor = 2;
+    // 关键字参数, 匹配资源名称/ID/公网私网 IP
+    // @gotags: json:"keywords"
+    string keywords = 3;
+}
+
+message DescribeSLBRequest {
+    // SLB资源ID
+    // @gotags: json:"id"
+    string id = 1;
+}
+
+message DeleteSLBRequest {
+    // SLB资源ID
+    // @gotags: json:"id"
+    string id = 1;
 }

@@ -20,6 +20,8 @@ const _ = grpc.SupportPackageIsVersion7
 type ServiceClient interface {
 	SaveDomain(ctx context.Context, in *Domain, opts ...grpc.CallOption) (*Domain, error)
 	QueryDomain(ctx context.Context, in *QueryDomainRequest, opts ...grpc.CallOption) (*DomainSet, error)
+	DescribeDomain(ctx context.Context, in *DescribeDomainRequest, opts ...grpc.CallOption) (*Domain, error)
+	DeleteDomain(ctx context.Context, in *DeleteDomainRequest, opts ...grpc.CallOption) (*Domain, error)
 }
 
 type serviceClient struct {
@@ -48,12 +50,32 @@ func (c *serviceClient) QueryDomain(ctx context.Context, in *QueryDomainRequest,
 	return out, nil
 }
 
+func (c *serviceClient) DescribeDomain(ctx context.Context, in *DescribeDomainRequest, opts ...grpc.CallOption) (*Domain, error) {
+	out := new(Domain)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.domain.Service/DescribeDomain", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serviceClient) DeleteDomain(ctx context.Context, in *DeleteDomainRequest, opts ...grpc.CallOption) (*Domain, error) {
+	out := new(Domain)
+	err := c.cc.Invoke(ctx, "/ahwhy.yCmdb.domain.Service/DeleteDomain", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ServiceServer is the server API for Service service.
 // All implementations must embed UnimplementedServiceServer
 // for forward compatibility
 type ServiceServer interface {
 	SaveDomain(context.Context, *Domain) (*Domain, error)
 	QueryDomain(context.Context, *QueryDomainRequest) (*DomainSet, error)
+	DescribeDomain(context.Context, *DescribeDomainRequest) (*Domain, error)
+	DeleteDomain(context.Context, *DeleteDomainRequest) (*Domain, error)
 	mustEmbedUnimplementedServiceServer()
 }
 
@@ -66,6 +88,12 @@ func (UnimplementedServiceServer) SaveDomain(context.Context, *Domain) (*Domain,
 }
 func (UnimplementedServiceServer) QueryDomain(context.Context, *QueryDomainRequest) (*DomainSet, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryDomain not implemented")
+}
+func (UnimplementedServiceServer) DescribeDomain(context.Context, *DescribeDomainRequest) (*Domain, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DescribeDomain not implemented")
+}
+func (UnimplementedServiceServer) DeleteDomain(context.Context, *DeleteDomainRequest) (*Domain, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteDomain not implemented")
 }
 func (UnimplementedServiceServer) mustEmbedUnimplementedServiceServer() {}
 
@@ -116,6 +144,42 @@ func _Service_QueryDomain_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Service_DescribeDomain_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeDomainRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DescribeDomain(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.domain.Service/DescribeDomain",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DescribeDomain(ctx, req.(*DescribeDomainRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Service_DeleteDomain_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteDomainRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServiceServer).DeleteDomain(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/ahwhy.yCmdb.domain.Service/DeleteDomain",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServiceServer).DeleteDomain(ctx, req.(*DeleteDomainRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Service_ServiceDesc is the grpc.ServiceDesc for Service service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -131,7 +195,15 @@ var Service_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "QueryDomain",
 			Handler:    _Service_QueryDomain_Handler,
 		},
+		{
+			MethodName: "DescribeDomain",
+			Handler:    _Service_DescribeDomain_Handler,
+		},
+		{
+			MethodName: "DeleteDomain",
+			Handler:    _Service_DeleteDomain_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "apps/domain/pb/domain.proto",
+	Metadata: "apps/domain/pb/domain_resource.proto",
 }

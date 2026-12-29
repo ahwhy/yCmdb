@@ -168,6 +168,71 @@ CREATE TABLE `resource_cost` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ----------------------------
+-- Table structure for resource_disk
+-- ----------------------------
+DROP TABLE IF EXISTS `resource_disk`;
+CREATE TABLE `resource_disk` (
+  `resource_id` varchar(64) NOT NULL COMMENT '关联的资源Id',
+  `type` varchar(64) NOT NULL DEFAULT '' COMMENT '云盘类型: system 系统盘 / data 数据盘',
+  `instance_id` varchar(128) NOT NULL DEFAULT '' COMMENT '关联的实例ID',
+  `size` bigint(20) unsigned NOT NULL DEFAULT 0 COMMENT '容量大小, 单位GB',
+  `detached_time` bigint(13) NOT NULL DEFAULT 0 COMMENT '卸载时间',
+  `attached_time` bigint(13) NOT NULL DEFAULT 0 COMMENT '挂载时间',
+  `portable` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否为弹性云盘',
+  `device` varchar(128) NOT NULL DEFAULT '' COMMENT '设备名, 如 /dev/xvdc',
+  `encrypted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否加密',
+  `enable_auto_snapshot` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否自动快照',
+  `delete_with_instance` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否随实例销毁',
+  PRIMARY KEY (`resource_id`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='云盘信息';
+
+-- ----------------------------
+-- Table structure for resource_domain
+-- ----------------------------
+DROP TABLE IF EXISTS `resource_domain`;
+CREATE TABLE `resource_domain` (
+  `resource_id` varchar(64) NOT NULL COMMENT '关联的资源Id',
+  `domain_id` varchar(128) NOT NULL DEFAULT '' COMMENT '域名ID',
+  `grade` varchar(64) NOT NULL DEFAULT '' COMMENT '域名等级',
+  `min_ttl` bigint(13) NOT NULL DEFAULT 0 COMMENT '允许的最小TTL',
+  `name` varchar(255) NOT NULL DEFAULT '' COMMENT '域名',
+  `owner` varchar(255) NOT NULL DEFAULT '' COMMENT '域名所有者邮箱账号',
+  `punycode` varchar(255) NOT NULL DEFAULT '' COMMENT 'punycode编码后的域名',
+  `ttl` bigint(13) NOT NULL DEFAULT 0 COMMENT '默认TTL',
+  `records` longtext NOT NULL COMMENT '解析记录(JSON)',
+  PRIMARY KEY (`resource_id`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='域名信息';
+
+-- ----------------------------
+-- Table structure for resource_eip
+-- ----------------------------
+DROP TABLE IF EXISTS `resource_eip`;
+CREATE TABLE `resource_eip` (
+  `resource_id` varchar(64) NOT NULL COMMENT '关联的资源Id',
+  `isp` varchar(64) NOT NULL DEFAULT '' COMMENT '线路, 如 BGP',
+  `band_width` varchar(64) NOT NULL DEFAULT '' COMMENT '带宽',
+  `instance_id` varchar(128) NOT NULL DEFAULT '' COMMENT '关联实例ID',
+  `instance_type` varchar(64) NOT NULL DEFAULT '' COMMENT '关联实例类型',
+  `instance_region` varchar(128) NOT NULL DEFAULT '' COMMENT '关联实例Region',
+  `mode` varchar(64) NOT NULL DEFAULT '' COMMENT '模式(NAT等)',
+  PRIMARY KEY (`resource_id`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='弹性公网IP信息';
+
+-- ----------------------------
+-- Table structure for resource_oss
+-- ----------------------------
+DROP TABLE IF EXISTS `resource_oss`;
+CREATE TABLE `resource_oss` (
+  `resource_id` varchar(64) NOT NULL COMMENT '关联的资源Id',
+  `acl` varchar(64) NOT NULL DEFAULT '' COMMENT '访问权限ACL',
+  `storage_class` varchar(64) NOT NULL DEFAULT '' COMMENT '存储类型',
+  `endpoint` varchar(255) NOT NULL DEFAULT '' COMMENT '访问域名',
+  `versioning_enabled` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否开启版本控制',
+  `extra` text NOT NULL COMMENT '扩展属性(JSON)',
+  PRIMARY KEY (`resource_id`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='对象存储Bucket信息';
+
+-- ----------------------------
 -- Table structure for resource_host
 -- ----------------------------
 DROP TABLE IF EXISTS `resource_host`;
@@ -276,6 +341,19 @@ CREATE TABLE `resource_rds` (
   `extra` text NOT NULL COMMENT '额外的无法通用的一些属性, 比如只有腾讯云独有的一些属性',
   PRIMARY KEY (`resource_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='rds实例信息';
+
+-- ----------------------------
+-- Table structure for resource_slb
+-- ----------------------------
+DROP TABLE IF EXISTS `resource_slb`;
+CREATE TABLE `resource_slb` (
+  `resource_id` varchar(64) NOT NULL COMMENT '关联的资源Id',
+  `domain` varchar(255) NOT NULL DEFAULT '' COMMENT '负载均衡实例域名',
+  `status_at` bigint(13) NOT NULL DEFAULT 0 COMMENT '状态变化时间',
+  `ip_version` varchar(32) NOT NULL DEFAULT '' COMMENT 'IP版本: ipv4/ipv6',
+  `network_type` varchar(64) NOT NULL DEFAULT '' COMMENT '网络类型: vpc/classic',
+  PRIMARY KEY (`resource_id`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='负载均衡信息';
 
 -- ----------------------------
 -- Table structure for resource_spec
